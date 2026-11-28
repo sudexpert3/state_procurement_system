@@ -4,6 +4,7 @@ from rest_framework import filters, viewsets
 from rest_framework.permissions import AllowAny
 from ..models import TreasuryPayment
 from ..serializers import TreasuryPaymentSerializer
+from ..services.payment_matching import build_article_payment_filter
 
 
 class TreasuryPaymentFilter(django_filters.FilterSet):
@@ -15,18 +16,43 @@ class TreasuryPaymentFilter(django_filters.FilterSet):
     payment_date_before = django_filters.DateFilter(
         field_name='payment_date', lookup_expr='lte', label='Дата платежа по (включительно)',
     )
+    # Правка 2026-11-27 (запрос пользователя): были обычным авто-генерируемым django-filter
+    # `ModelChoiceFilter` — точное совпадение ПРЯМОГО поля TreasuryPayment.economic_class/
+    # functional_class. Это поле почти никогда не заполнено у платежей, привязанных к
+    # договору (проверено на реальных данных — заполнено только у "свободных" платёжек),
+    # поэтому фильтр отдавал ~1% реальной суммы (на статье 1.10.03.99: 10 088.87 из
+    # 1 105 349.34, которые корректно считает `general_money_report._paid_actual()` — см.
+    # CurrentStatus.md). Явно объявлены с `method=filter_noop` (сам по себе ничего не фильтрует
+    # — реальное сопоставление ниже, в `filter_queryset()`, ОДНИМ вызовом сразу для обоих полей
+    # через ту же `build_article_payment_filter()`, что уже использует `general_money_report.py`
+    # — единая точка истины для "что считается платежом по этой статье", как и договорились
+    # ранее про единый механизм фильтрации).
+    economic_class = django_filters.NumberFilter(method='filter_noop', label='ID статьи ЭКР')
+    functional_class = django_filters.NumberFilter(method='filter_noop', label='ID параграфа')
 
     class Meta:
         model = TreasuryPayment
-        # Запрос пользователя (2026-11-26): фильтры по статье ЭКР (economic_class), параграфу
-        # (functional_class) и внутреннему коду ЭКР (internal_economic_class) — страница
-        # «Платежи» (`departments` уже был, добавлены оставшиеся три по той же модели, точное
-        # совпадение по id через авто-генерируемый django-filter `ModelChoiceFilter`).
+        # internal_economic_class — оставлен автогенерируемым: он заполнен на самом платеже
+        # и у договорных, и у свободных платёжек, точное совпадение по id корректно без моста.
         fields = [
             'contract', 'payment_year', 'quarter', 'kind', 'departments',
             'economic_class', 'functional_class', 'internal_economic_class',
             'payment_date_after', 'payment_date_before',
         ]
+
+    def filter_noop(self, queryset, name, value):
+        return queryset
+
+    def filter_queryset(self, queryset):
+        queryset = super().filter_queryset(queryset)
+        data = self.form.cleaned_data
+        economic_class_id = data.get('economic_class')
+        functional_class_id = data.get('functional_class')
+        if economic_class_id is not None or functional_class_id is not None:
+            queryset = queryset.filter(
+                build_article_payment_filter(data.get('payment_year'), economic_class_id, functional_class_id)
+            )
+        return queryset
 
 
 class TreasuryPaymentViewSet(viewsets.ModelViewSet):

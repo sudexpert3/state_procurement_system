@@ -22,6 +22,8 @@ from .changeRequest import ChangeRequest
 from .budgetQuarterlyLimit import BudgetQuarterlyLimit
 from .articleQuarterlyAllocation import ArticleQuarterlyAllocation
 from .departmentArticleLimit import DepartmentArticleLimit
+from .customCategory import CustomCategory
+from .planItemHistoryEvent import PlanItemHistoryEvent, PlanItemHistoryEventType
 
 
 # Явное определение экспортируемых моделей для линтеров и архитектурной чистоты
@@ -54,4 +56,7 @@ __all__ = [
     'BudgetQuarterlyLimit',
     'ArticleQuarterlyAllocation',
     'DepartmentArticleLimit',
+    'CustomCategory',
+    'PlanItemHistoryEvent',
+    'PlanItemHistoryEventType',
 ]

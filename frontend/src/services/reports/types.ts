@@ -20,7 +20,18 @@ export type GeneralMoneyRow = {
   is_calibrated: boolean;
   unassigned_limit: number;
   entered_into_plan: number;
+  // Разбивка entered_into_plan по PlanItem.is_public (добавлено 2026-11-27
+  // по запросу пользователя) — entered_into_plan_public + _non_public ==
+  // entered_into_plan.
+  entered_into_plan_public: number;
+  entered_into_plan_non_public: number;
   committed_obligations: number;
+  // Компоненты нового (более широкого) committed_obligations — добавлены
+  // 2026-11-27 отдельными столбцами (см. general_money_report.py):
+  // "Сумма договоров" (старая формула committed_obligations) и "Нет
+  // реализации ГПЗ" (BudgetCosts позиций плана без ни одного ContractItem).
+  contracts_sum: number;
+  no_contract_items_sum: number;
   paid_actual: number;
   unallocated_limit: number;
   remainder_unobligated: number;

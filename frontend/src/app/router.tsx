@@ -7,6 +7,7 @@ import * as buyers from "@/features/buyers";
 import * as changeRequests from "@/features/change-requests";
 import * as codeOkrb from "@/features/code-okrb";
 import * as contracts from "@/features/contracts";
+import * as customCategories from "@/features/custom-categories";
 import * as departmentLimits from "@/features/department-limits";
 import * as departments from "@/features/departments";
 import * as economicCode from "@/features/economic-code";
@@ -114,6 +115,10 @@ export const router = createBrowserRouter([
               {
                 path: ROUTES.INTERNAL_ECONOMIC_CODE,
                 lazy: internalEconomicCode.list,
+              },
+              {
+                path: ROUTES.CUSTOM_CATEGORIES,
+                lazy: customCategories.list,
               },
               {
                 path: ROUTES.REPORTS,

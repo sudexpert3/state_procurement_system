@@ -30,10 +30,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/components/ui/table";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 import { formatByn } from "@/shared/lib/helpers/format-money";
-
-const flattenDepartments = (nodes: Department[]): Department[] =>
-  nodes.flatMap((node) => [node, ...flattenDepartments(node.sub_departments)]);
 
 export const BudgetExecutionTab = () => {
   const portalContainerRef = useRef<HTMLDivElement | null>(null);

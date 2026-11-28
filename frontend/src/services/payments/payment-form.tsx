@@ -36,6 +36,10 @@ import {
 } from "@/shared/components/ui/drawer";
 import { Field, FieldError, FieldLabel } from "@/shared/components/ui/field";
 import { Textarea } from "@/shared/components/ui/textarea";
+import {
+  flattenDepartments,
+  flattenInternalCodeLeaves,
+} from "@/shared/lib/helpers/flatten-tree";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 import { cn } from "@/shared/lib/utils";
 
@@ -44,17 +48,6 @@ import {
   type PaymentFormValues,
   paymentSchema,
 } from "./payment.schema";
-
-const flattenDepartments = (nodes: Department[]): Department[] =>
-  nodes.flatMap((node) => [node, ...flattenDepartments(node.sub_departments)]);
-
-// Присваиваемый код внутренней классификации — только лист дерева (та же
-// логика, что в editable-internal-economic-class-field.tsx — промежуточные
-// узлы раздел/подраздел/вид не выбираются напрямую).
-const flattenLeaves = (nodes: InternalEconomicCode[]): InternalEconomicCode[] =>
-  nodes.flatMap((node) =>
-    node.sub_codes.length === 0 ? [node] : flattenLeaves(node.sub_codes),
-  );
 
 const defaultValues: PaymentFormInput = {
   mode: "contract",
@@ -139,7 +132,7 @@ export const PaymentForm = ({
   );
   const internalCodeLeaves = useMemo(
     () =>
-      flattenLeaves(
+      flattenInternalCodeLeaves(
         // TODO: убрать приведение после исправления sub_codes в OpenAPI.
         (internalCodeQuery.data ?? []) as unknown as InternalEconomicCode[],
       ),

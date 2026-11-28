@@ -41,12 +41,39 @@ ArticleQuarterlyAllocation, единственный источник "план�
   unassigned_limit          — нераспределённые лимиты: planned_annual - prior_years_obligations
                                - allocated_limit (деньги статьи, которые Минфин выделил, но
                                финансист ещё не довёл НИ ПО ОДНОЙ подстатье).
-  entered_into_plan         — внесено в ГПЗ (публикуемая + непубликуемая часть): сумма
+  entered_into_plan         — внесено в ГПЗ, ВСЕГО (публикуемая + непубликуемая часть): сумма
                                BudgetCosts.cost этой статьи/года, без фильтра по is_public.
-  committed_obligations     — принято обязательств (текущего года): сумма ContractItem.
+  entered_into_plan_public/
+  entered_into_plan_non_public — то же самое, но раздельно по PlanItem.is_public (добавлено
+                               2026-11-27 по запросу пользователя — "Публикуемые пункты ГПЗ"/
+                               "Непубликуемые пункты" рядом с общей суммой). В сумме равны
+                               entered_into_plan (если у BudgetCosts.plan_item нет NULL-строк
+                               этой статьи/года — на практике их не бывает, т.к. plan_item
+                               заполняется при создании строки бюджета).
+  contracts_sum             — "Сумма договоров" (добавлено 2026-11-27 по запросу пользователя):
+                               ЭТО СТАРАЯ формула committed_obligations — сумма ContractItem.
                                contract_cost, где и ContractItem.year, и его budget_cost.year
                                равны report year (обязательства "родные" для этого года, не
-                               те, что уже посчитаны в prior_years_obligations).
+                               те, что уже посчитаны в prior_years_obligations). Вынесена в
+                               отдельный столбец, т.к. committed_obligations ниже теперь шире.
+  committed_obligations     — принято обязательств (текущего года) — ПЕРЕОПРЕДЕЛЕНО 2026-11-27
+                               по запросу пользователя: это уже не только договоры, а сумма ТРЁХ
+                               механизмов, которыми деньги статьи считаются "принятыми":
+                               contracts_sum (выше) + свободные платежи статьи (TreasuryPayment
+                               с contract IS NULL, см. _free_payments_sum()) + суммы позиций
+                               плана БЕЗ единого договора (ни по одной их строке бюджета, любая
+                               статья/год — см. _no_contract_items_sum()), у которых есть
+                               финансирование по этой статье/году. Деньги считаются "принятыми"
+                               независимо от конкретного механизма (договор, разовый платёж,
+                               либо просто выделенный, но пока не реализованный через договор
+                               бюджет).
+  no_contract_items_sum     — "Нет реализации ГПЗ" (добавлено 2026-11-27 по запросу
+                               пользователя, для наглядности — тот же третий компонент формулы
+                               committed_obligations выше, показанный отдельным столбцом): сумма
+                               BudgetCosts.cost этой статьи/года у позиций плана (PlanItem), у
+                               которых НЕТ ни одного ContractItem ни по одной их строке бюджета
+                               (любая статья/год этой же позиции) — позиция профинансирована, но
+                               договор по ней пока не заключён никакой.
   paid_actual               — фактическая оплата: сумма TreasuryPayment нетто (с учётом
                                KindOfPayment.is_refund) за report year, сопоставленная со
                                статьёй — см. _paid_actual().
@@ -54,7 +81,8 @@ ArticleQuarterlyAllocation, единственный источник "план�
                                entered_into_plan (доведено подразделениям, но ещё не привязано
                                ни к одной конкретной позиции плана).
   remainder_unobligated     — остаток от принятых обязательств: planned_annual -
-                               committed_obligations - prior_years_obligations.
+                               committed_obligations - prior_years_obligations (с учётом нового,
+                               более широкого committed_obligations — см. выше).
   remainder_with_actual     — остаток с учётом фактических расходов: planned_annual -
                                paid_actual (добавлено пользователем 2026-11-03).
   is_calibrated             — распределение по держателям проведено хоть раз (решение по
@@ -73,7 +101,7 @@ ArticleQuarterlyAllocation, единственный источник "план�
 (запрос фронтенда 2026-11-20)."""
 from decimal import Decimal
 
-from django.db.models import Q, Sum
+from django.db.models import Sum
 
 from core.choices import PlanItemStatus
 from procurement.models import (
@@ -82,6 +110,7 @@ from procurement.models import (
 from procurement.services.multi_year_reservation import (
     compute_prior_years_budget_costs_by_article, compute_reserved_amount_by_article,
 )
+from procurement.services.payment_matching import build_article_payment_filter
 
 
 def compute_general_money_report(year):
@@ -133,12 +162,19 @@ def _compute_row(functional_class_id, economic_class_id, year):
     allocated_limit = department_limits.aggregate(s=Sum('amount'))['s'] or Decimal('0')
     is_calibrated = department_limits.exists()
 
-    entered_into_plan = BudgetCosts.objects.filter(
+    entered_into_plan_qs = BudgetCosts.objects.filter(
         functional_class_id=functional_class_id, economic_class_id=economic_class_id,
         year=year, status=PlanItemStatus.ACTIVE,
+    )
+    entered_into_plan = entered_into_plan_qs.aggregate(s=Sum('cost'))['s'] or Decimal('0')
+    entered_into_plan_public = entered_into_plan_qs.filter(
+        plan_item__is_public=True,
+    ).aggregate(s=Sum('cost'))['s'] or Decimal('0')
+    entered_into_plan_non_public = entered_into_plan_qs.filter(
+        plan_item__is_public=False,
     ).aggregate(s=Sum('cost'))['s'] or Decimal('0')
 
-    committed_obligations = ContractItem.objects.filter(
+    contracts_sum = ContractItem.objects.filter(
         year=year,
         plan_share__status=PlanItemStatus.ACTIVE,
         plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
@@ -146,6 +182,10 @@ def _compute_row(functional_class_id, economic_class_id, year):
         plan_share__budget_cost__economic_class_id=economic_class_id,
         plan_share__budget_cost__year=year,
     ).aggregate(s=Sum('contract_cost'))['s'] or Decimal('0')
+
+    free_payments_sum = _free_payments_sum(functional_class_id, economic_class_id, year)
+    no_contract_items_sum = _no_contract_items_sum(functional_class_id, economic_class_id, year)
+    committed_obligations = contracts_sum + free_payments_sum + no_contract_items_sum
 
     paid_actual = _paid_actual(functional_class_id, economic_class_id, year)
 
@@ -169,6 +209,10 @@ def _compute_row(functional_class_id, economic_class_id, year):
         'is_calibrated': is_calibrated,
         'unassigned_limit': planned_annual - prior_years_obligations - allocated_limit,
         'entered_into_plan': entered_into_plan,
+        'entered_into_plan_public': entered_into_plan_public,
+        'entered_into_plan_non_public': entered_into_plan_non_public,
+        'contracts_sum': contracts_sum,
+        'no_contract_items_sum': no_contract_items_sum,
         'committed_obligations': committed_obligations,
         'paid_actual': paid_actual,
         'unallocated_limit': allocated_limit - entered_into_plan,
@@ -180,24 +224,50 @@ def _compute_row(functional_class_id, economic_class_id, year):
 def _paid_actual(functional_class_id, economic_class_id, year):
     """Фактическая оплата по статье за год, нетто с учётом KindOfPayment.is_refund.
 
-    Для платежей, привязанных к договору (contract_id), экономический/функциональный код
-    на самой TreasuryPayment почти никогда не заполнен (проверено на реальных данных —
-    только у "свободных" платёжек) — сопоставление идёт через internal_economic_class
-    (заполнен у подавляющего большинства платежей), а статья->подстатьи устанавливается
-    через BudgetCosts этой же статьи/года. Для "свободных" платёжек (без договора),
-    у которых economic_class/functional_class заполнены напрямую, добавляем прямое
-    сопоставление через OR — иначе часть свободных платёжек без internal_economic_class
-    была бы пропущена (на реальных данных — 3 из 17, проверено 2026-11-03)."""
-    internal_ids = BudgetCosts.objects.filter(
-        functional_class_id=functional_class_id, economic_class_id=economic_class_id,
-        year=year, status=PlanItemStatus.ACTIVE, internal_economic_class__isnull=False,
-    ).values_list('internal_economic_class_id', flat=True).distinct()
-
+    Сопоставление платежа со статьёй — через общую `build_article_payment_filter()`
+    (`services/payment_matching.py`, вынесена туда 2026-11-27 — тот же способ сопоставления
+    понадобился фильтру "Платежи" по статье/параграфу, см. CurrentStatus.md)."""
     qs = TreasuryPayment.objects.filter(payment_year=year).filter(
-        Q(internal_economic_class_id__in=list(internal_ids))
-        | Q(economic_class_id=economic_class_id, functional_class_id=functional_class_id)
+        build_article_payment_filter(year, economic_class_id, functional_class_id)
     )
 
     paid = qs.filter(kind__is_refund=False).aggregate(s=Sum('amount'))['s'] or Decimal('0')
     refunded = qs.filter(kind__is_refund=True).aggregate(s=Sum('amount'))['s'] or Decimal('0')
     return paid - refunded
+
+
+def _free_payments_sum(functional_class_id, economic_class_id, year):
+    """Свободные платежи статьи (TreasuryPayment.contract IS NULL) — компонент новой формулы
+    committed_obligations (2026-11-27, запрос пользователя: "свободные платежи по статье
+    (административные процедуры + разовые платежи + иные, которые имеют тип - свободный
+    платёж)" — уточнено с пользователем: ВСЕ свободные платёжки статьи, независимо от
+    конкретного KindOfPayment, не только эти два вида). Нетто с учётом is_refund, тем же
+    способом, что _paid_actual() — просто дополнительно ограничено contract__isnull=True,
+    чтобы не задваивать с contracts_sum/paid_actual (там учитываются и договорные платежи)."""
+    qs = TreasuryPayment.objects.filter(payment_year=year, contract__isnull=True).filter(
+        build_article_payment_filter(year, economic_class_id, functional_class_id)
+    )
+    paid = qs.filter(kind__is_refund=False).aggregate(s=Sum('amount'))['s'] or Decimal('0')
+    refunded = qs.filter(kind__is_refund=True).aggregate(s=Sum('amount'))['s'] or Decimal('0')
+    return paid - refunded
+
+
+def _no_contract_items_sum(functional_class_id, economic_class_id, year):
+    """Сумма BudgetCosts.cost этой статьи/года у позиций плана, по которым НЕ заключено ни
+    одного договора — компонент committed_obligations И отдельный столбец "Нет реализации
+    ГПЗ" (2026-11-27, запрос пользователя — одно и то же число, показанное дважды). "Не
+    заключено договора" — на уровне ВСЕЙ позиции плана (PlanItem), а не её конкретной строки
+    бюджета: если у позиции есть договор хотя бы по ОДНОЙ из её строк бюджета (любая статья/
+    год), позиция считается реализованной целиком — тот же принцип, что уже используется в
+    PlanItemViewSet.get_queryset() (has_contracts/contracts_count, views/planItem.py)."""
+    plan_items_with_contract = ContractItem.objects.filter(
+        plan_share__status=PlanItemStatus.ACTIVE,
+        plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
+    ).values('plan_share__budget_cost__plan_item_id')
+
+    return BudgetCosts.objects.filter(
+        functional_class_id=functional_class_id, economic_class_id=economic_class_id,
+        year=year, status=PlanItemStatus.ACTIVE,
+    ).exclude(
+        plan_item_id__in=plan_items_with_contract,
+    ).aggregate(s=Sum('cost'))['s'] or Decimal('0')

@@ -38,6 +38,8 @@ export type Buyer = ApiSchemas["Buyer"];
 export type Contract = ApiSchemas["Contract"];
 export type ContractItem = ApiSchemas["ContractItem"];
 
+export type CustomCategory = ApiSchemas["CustomCategory"];
+
 export type DepartmentArticleLimit = ApiSchemas["DepartmentArticleLimit"];
 export type DepartmentArticleLimitStatus =
   ApiSchemas["DepartmentArticleLimitStatusEnum"];
@@ -73,6 +75,9 @@ export type InternalEconomicCode = Omit<
 };
 
 export type OkrbProduct = ApiSchemas["OkrbProduct"];
+
+export type PlanItemHistoryEvent = ApiSchemas["PlanItemHistoryEvent"];
+export type PlanItemHistoryEventType = ApiSchemas["PlanItemHistoryEventType"];
 
 export type StatusEnum = ApiSchemas["StatusBd6Enum"];
 export type TypeEnum = ApiSchemas["TypeEnum"];

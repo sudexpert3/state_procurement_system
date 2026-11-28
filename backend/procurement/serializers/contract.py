@@ -1,10 +1,12 @@
 from rest_framework import serializers
+from core.choices import PlanItemStatus
 from ..models import Contract, ContractItem
 from procurement.serializers.procurementMethodDetail import ProcurementMethodDetailSerializer
 from procurement.serializers.supplier import SupplierSerializer
 from procurement.serializers.treasuryPayment import TreasuryPaymentSerializer
 from procurement.serializers.department import DepartmentSerializer
 from procurement.serializers.externalEconomicCode import ExternalEconomicCodeSerializer
+from procurement.serializers.functionalCode import FunctionalCodeSerializer
 from procurement.serializers.internalEconomicClassifier import InternalEconomicClassifierSerializer
 
 
@@ -18,16 +20,39 @@ class ContractItemSerializer(serializers.ModelSerializer):
     # проставлены — nullable FK на BudgetCosts, тогда вернётся null).
     department_detail = DepartmentSerializer(source='plan_share.department', read_only=True)
     economic_class_detail = ExternalEconomicCodeSerializer(source='plan_share.budget_cost.economic_class', read_only=True)
+    # Добавлено (2026-11-27): symметрично economic_class_detail — без него фронтенд не может
+    # определить, к какому параграфу (functional_class) относится строка спецификации, и не
+    # может корректно пересчитать сумму под фильтром "Договоры" по параграфу (см. то же, уже
+    # решённое, по статье ЭКР ниже — ContractFilter.functional_class в views/contract.py уже
+    # фильтрует по этому пути, но до этой правки сериализатор не отдавал сам код/описание).
+    functional_class_detail = FunctionalCodeSerializer(source='plan_share.budget_cost.functional_class', read_only=True)
     internal_economic_class_detail = InternalEconomicClassifierSerializer(
         source='plan_share.budget_cost.internal_economic_class', read_only=True,
     )
+    # Добавлено (2026-11-27): без этого фронтенд не может отличить строку, чья классификация
+    # (PlanShare/BudgetCosts) ещё ACTIVE, от строки, чья BudgetCosts уже заменена новой версией
+    # (ARCHIVE — при перераспределении/калибровке лимитов, сам ContractItem при этом не меняется
+    # и продолжает указывать на старую запись). Реальный кейс на проде: договор "10-26/ОБ1198" —
+    # 24 ACTIVE строки + 1 ARCHIVE (см. CurrentStatus.md, разбор статьи 1.10.10.99) — фронтовая
+    # сумма "Договоров" при фильтре по статье считала ARCHIVE-строку наравне с ACTIVE, хотя
+    # general_money_report.py (и сам ContractFilter — см. combined_relation_extra_kwargs в
+    # views/contract.py) её не учитывает. Один булев флаг вместо двух строк status — фронту
+    # нужно только "учитывать эту строку в сумме или нет", а не сами значения статусов.
+    is_active_budget_line = serializers.SerializerMethodField()
 
     class Meta:
         model = ContractItem
         fields = [
             'id', 'contract', 'title', 'year', 'plan_share', 'contract_amount', 'contract_cost',
-            'department_detail', 'economic_class_detail', 'internal_economic_class_detail',
+            'department_detail', 'economic_class_detail', 'functional_class_detail',
+            'internal_economic_class_detail', 'is_active_budget_line',
         ]
+
+    def get_is_active_budget_line(self, obj) -> bool:
+        return (
+            obj.plan_share.status == PlanItemStatus.ACTIVE
+            and obj.plan_share.budget_cost.status == PlanItemStatus.ACTIVE
+        )
 
 
 class ContractSerializer(serializers.ModelSerializer):

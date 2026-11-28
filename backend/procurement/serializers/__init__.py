@@ -28,6 +28,8 @@ from .changeRequest import (
 from .departmentArticleLimit import (
     DepartmentArticleLimitSerializer, ArticleAvailabilitySerializer, OverspendSummaryLineSerializer,
 )
+from .customCategory import CustomCategorySerializer
+from .planItemHistoryEvent import PlanItemHistoryEventSerializer, PlanItemHistoryEventTypeSerializer
 from .budgetQuarterlyLimit import BudgetQuarterlyLimitSerializer
 from .changeRequestForecast import (
     PlanItemChangeForecastSerializer, PlanItemExclusionForecastSerializer,
@@ -85,6 +87,9 @@ __all__ = [
     'DepartmentArticleLimitSerializer',
     'ArticleAvailabilitySerializer',
     'OverspendSummaryLineSerializer',
+    'CustomCategorySerializer',
+    'PlanItemHistoryEventSerializer',
+    'PlanItemHistoryEventTypeSerializer',
     'BudgetQuarterlyLimitSerializer',
     'PlanItemChangeForecastSerializer',
     'PlanItemExclusionForecastSerializer',

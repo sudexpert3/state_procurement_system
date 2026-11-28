@@ -60,30 +60,71 @@ export const SubjectInfoCard = ({ plan }: { plan: PlanItemFull }) => {
         </CardTitle>
       </CardHeader>
       <Separator />
-      <CardContent className="grid grid-cols-2 gap-4 px-2 md:grid-cols-3">
-        <DetailField label="Номер пункта плана" value={plan.num} />
-        <DetailField label="Код ОКРБ" value={plan.okrb} />
-        <DetailField label="Наименование по ОКРБ" value={plan.okrb_title} />
-        <DetailField label="Наименование предмета закупки" value={plan.title} />
-        <DetailField
-          label="Тип (работа/услуга/товар)"
-          value={getTypeLabel(plan.type)}
-        />
-        <EditableBuyerField
-          detailId={activeDetailId}
-          // В OpenAPI-схеме buyer_detail типизирован как массив (Buyer[]),
-          // но реально бэкенд всегда отдаёт один объект Buyer — см.
-          // CurrentStatus.md, раздел "хвосты бэка".
-          currentBuyer={plan.buyer_detail as unknown as Buyer | null}
-          canEdit={canEditDirectly}
-          onSuccess={invalidate}
-        />
-        <DetailField label="Общее количество" value={plan.val_amount} />
-        <DetailField label="Ед. измерения" value={plan.val_unit} />
-        <DetailField
-          label="Общая сумма"
-          value={formatMoney(plan.aggregated_cost.total_cost)}
-        />
+      {/* Три ряда вместо единой grid-сетки (запрос пользователя, 2026-11-27,
+          п.4.1) — поля сгруппированы по смыслу: 1) номер/наименование
+          предмета, 2) количественно-денежные показатели + исполнитель,
+          3) классификация по ОКРБ/тип. Сами поля/компоненты не менялись. */}
+      <CardContent className="flex flex-col gap-4 px-2">
+        <div className="flex flex-wrap gap-4">
+          <DetailField
+            label="Номер пункта плана"
+            value={plan.num}
+            className="w-32 shrink-0"
+          />
+          <DetailField
+            label="Наименование предмета закупки"
+            value={plan.title}
+            className="min-w-48 flex-1"
+          />
+        </div>
+        <div className="flex flex-wrap gap-4">
+          <DetailField
+            label="Ед. измерения"
+            value={plan.val_unit}
+            className="min-w-32 flex-1"
+          />
+          <DetailField
+            label="Общее количество"
+            value={plan.val_amount}
+            className="min-w-32 flex-1"
+          />
+          <DetailField
+            label="Общая сумма"
+            value={formatMoney(plan.aggregated_cost.total_cost)}
+            className="min-w-32 flex-1"
+          />
+          {/* EditableBuyerField className не принимает (сам рендерит
+              DetailField внутри) — оборачиваем, чтобы он тоже участвовал в
+              общей раскладке ряда наравне с соседями. */}
+          <div className="min-w-32 flex-1">
+            <EditableBuyerField
+              detailId={activeDetailId}
+              // В OpenAPI-схеме buyer_detail типизирован как массив
+              // (Buyer[]), но реально бэкенд всегда отдаёт один объект
+              // Buyer — см. CurrentStatus.md, раздел "хвосты бэка".
+              currentBuyer={plan.buyer_detail as unknown as Buyer | null}
+              canEdit={canEditDirectly}
+              onSuccess={invalidate}
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-4">
+          <DetailField
+            label="Код ОКРБ"
+            value={plan.okrb}
+            className="w-32 shrink-0"
+          />
+          <DetailField
+            label="Наименование по ОКРБ"
+            value={plan.okrb_title}
+            className="min-w-48 flex-1"
+          />
+          <DetailField
+            label="Тип (работа/услуга/товар)"
+            value={getTypeLabel(plan.type)}
+            className="w-56 shrink-0"
+          />
+        </div>
       </CardContent>
     </Card>
   );

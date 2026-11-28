@@ -15,6 +15,7 @@ import { PlanItemDetailSkeleton } from "./components/plan-item-detail-skeleton";
 import { SubjectInfoCard } from "./components/subject-info-card";
 import { ChangeRequestTab } from "./tabs/change-request-tab";
 import { ContractsTab } from "./tabs/contracts-tab";
+import { HistoryTab } from "./tabs/history-tab";
 import { InfoTab } from "./tabs/info-tab";
 import { PaymentsTab } from "./tabs/payments-tab";
 
@@ -85,6 +86,11 @@ const PlanItemDetailPage = () => {
                   Платежи
                 </TabsTrigger>
                 <TabsTrigger
+                  value="history"
+                  className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
+                  История реализации
+                </TabsTrigger>
+                <TabsTrigger
                   value="change-request"
                   className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
                   Заявка на изменение
@@ -106,6 +112,10 @@ const PlanItemDetailPage = () => {
 
             <TabsContent value="payments">
               <PaymentsTab planItemId={plan.id} />
+            </TabsContent>
+
+            <TabsContent value="history">
+              <HistoryTab planItemId={plan.id} />
             </TabsContent>
 
             <TabsContent value="change-request">

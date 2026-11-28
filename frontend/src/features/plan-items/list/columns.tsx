@@ -23,7 +23,7 @@ export const createColumns = (): ColumnDef<PlanItemShort>[] => [
       </DataTableColumnHeader>
     ),
     meta: { label: "Номер пункта" },
-    size: 30,
+    size: 160,
     cell: ({ row }) => {
       // Публикуется на goszakupki.by (is_public) — то же деление, что и кнопка
       // "Отправить на goszakupki.by" в заявках на изменение: публикуемые
@@ -31,7 +31,7 @@ export const createColumns = (): ColumnDef<PlanItemShort>[] => [
       const isPublic = row.original.is_public;
 
       return (
-        <DataTableCell className="text-left wrap-break-word whitespace-normal">
+        <DataTableCell className="text-left whitespace-nowrap">
           <Badge
             variant="outline"
             className={

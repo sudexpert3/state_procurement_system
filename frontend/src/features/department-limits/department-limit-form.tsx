@@ -43,6 +43,10 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { RequiredField } from "@/shared/components/ui/required-field";
 import { Textarea } from "@/shared/components/ui/textarea";
+import {
+  flattenDepartments,
+  flattenInternalCodeLeaves,
+} from "@/shared/lib/helpers/flatten-tree";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 import { cn } from "@/shared/lib/utils";
@@ -53,7 +57,6 @@ import {
   type DepartmentLimitFormValues,
   departmentLimitSchema,
 } from "./department-limits.schema";
-import { flattenDepartments, flattenInternalCodeLeaves } from "./flatten-tree";
 
 type Props = {
   open: boolean;
@@ -209,27 +212,18 @@ export const DepartmentLimitForm = ({
   const departmentsQuery = rqClient.useQuery("get", "/api/departments/", {
     params: { query: { is_active: true } },
   });
-  const internalCodeQuery = rqClient.useQuery(
-    "get",
-    "/api/internal_economic_code/",
-    {},
-  );
 
+  // Подразделения — списком по алфавиту (запрос пользователя, 2026-11-27,
+  // п.7), а не в порядке ответа API.
   const departments = useMemo(
     () =>
-      flattenDepartments(
-        // TODO: убрать приведение после исправления sub_departments в OpenAPI.
-        (departmentsQuery.data ?? []) as unknown as Department[],
-      ),
+      [
+        ...flattenDepartments(
+          // TODO: убрать приведение после исправления sub_departments в OpenAPI.
+          (departmentsQuery.data ?? []) as unknown as Department[],
+        ),
+      ].sort((a, b) => a.short_name.localeCompare(b.short_name, "ru")),
     [departmentsQuery.data],
-  );
-  const internalCodeLeaves = useMemo(
-    () =>
-      flattenInternalCodeLeaves(
-        // TODO: убрать приведение после исправления sub_codes в OpenAPI.
-        (internalCodeQuery.data ?? []) as unknown as InternalEconomicCode[],
-      ),
-    [internalCodeQuery.data],
   );
 
   const createMutation = rqClient.useMutation(
@@ -276,7 +270,7 @@ export const DepartmentLimitForm = ({
     [item, defaultYear],
   );
 
-  const { control, handleSubmit } = useForm<
+  const { control, handleSubmit, setValue } = useForm<
     DepartmentLimitFormInput,
     unknown,
     DepartmentLimitFormValues
@@ -285,11 +279,65 @@ export const DepartmentLimitForm = ({
     values: formValues,
   });
 
-  const [functionalClass, economicClass, year, amount] = useWatch({
-    control,
-    name: ["functional_class", "economic_class", "year", "amount"],
-  });
+  const [functionalClass, economicClass, internalEconomicClass, year, amount] =
+    useWatch({
+      control,
+      name: [
+        "functional_class",
+        "economic_class",
+        "internal_economic_class",
+        "year",
+        "amount",
+      ],
+    });
   const debouncedAmount = useDebounceValue(amount, 300);
+
+  // Сужение селекта "Внутренний код ЭКР" по выбранной статье — запрос
+  // пользователя, 2026-11-27, п.6: при ?economic_class=<id> бэкенд отдаёт
+  // ПЛОСКИЙ список кодов, хоть раз встречавшихся с этой статьёй в
+  // BudgetCosts (а не дерево) — flattenInternalCodeLeaves() тут не нужен (и
+  // сломался бы на отсутствующем sub_codes) — элементы уже листья.
+  // `economic_class` — ручной/необъявленный параметр, которого нет в
+  // типизированной OpenAPI-схеме этого эндпоинта (как и соседние на других
+  // страницах — см. CurrentStatus.md). Без хотя бы одного легитимного ключа
+  // в объекте TS включает weak-type detection ("no properties in common") —
+  // `is_active: undefined` — тот же приём, что и у этого параметра в других
+  // местах, где он комбинируется с реальными query-параметрами.
+  const internalCodeQueryParams = economicClass
+    ? { is_active: undefined, economic_class: economicClass }
+    : {};
+  const internalCodeQuery = rqClient.useQuery(
+    "get",
+    "/api/internal_economic_code/",
+    { params: { query: internalCodeQueryParams } },
+  );
+  const internalCodeLeaves = useMemo(() => {
+    const data = internalCodeQuery.data ?? [];
+    if (economicClass) {
+      return data as unknown as InternalEconomicCode[];
+    }
+    return flattenInternalCodeLeaves(
+      // TODO: убрать приведение после исправления sub_codes в OpenAPI.
+      data as unknown as InternalEconomicCode[],
+    );
+  }, [internalCodeQuery.data, economicClass]);
+
+  // Если статья сменилась и ранее выбранный внутренний код выпал из нового
+  // (суженного) списка — сбрасываем его, а не оставляем "невидимое" значение.
+  useEffect(() => {
+    if (
+      !internalCodeQuery.isLoading &&
+      internalEconomicClass != null &&
+      !internalCodeLeaves.some((c) => c.id === internalEconomicClass)
+    ) {
+      setValue("internal_economic_class", null);
+    }
+  }, [
+    internalCodeLeaves,
+    internalCodeQuery.isLoading,
+    internalEconomicClass,
+    setValue,
+  ]);
 
   const availability = useArticleAvailability({
     functionalClass,

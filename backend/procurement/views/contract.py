@@ -7,13 +7,15 @@ from rest_framework.permissions import AllowAny
 
 from django.db.models import Prefetch
 
+from core.choices import PlanItemStatus
+from ..filters import CombinedRelationFilterSetMixin
 from ..serializers import ContractSerializer
 from ..models import Contract, ContractItem
 from ..permissions import has_capability
 from ..services import get_current_date
 
 
-class ContractFilter(django_filters.FilterSet):
+class ContractFilter(CombinedRelationFilterSetMixin, django_filters.FilterSet):
     # Обратной связи Contract -> PlanItem нет как поля модели (только через
     # items.plan_share.budget_cost.plan_item) — именованный фильтр нужен, чтобы
     # фронтенд мог запросить договоры конкретного пункта плана без вытягивания
@@ -41,7 +43,16 @@ class ContractFilter(django_filters.FilterSet):
     # Запрос фронтенда (CurrentStatus.md, 2026-11-21, следом за тем же фильтром у
     # /api/plan_items/): подразделение договора определяется через спецификацию
     # (ContractItem.plan_share.department) — у одного договора может быть несколько
-    # строк спецификации с разными подразделениями, поэтому ищем "хотя бы одна".
+    # строк спецификации с разными подразделениями.
+    #
+    # Этот фильтр и три следующих (economic_class/functional_class/internal_economic_class)
+    # перечислены в combined_relation_fields ниже (правка 2026-11-27, CombinedRelationFilterSetMixin,
+    # ../filters.py) — все заданные одновременно условия должны выполняться на ОДНОЙ строке
+    # спецификации (ContractItem), а не "где-то у договора нашлась строка под каждое условие
+    # по отдельности". До этой правки фильтры применялись НЕЗАВИСИМО (каждый — свой JOIN) —
+    # на реальных данных это давало инфлированную сумму в "Договоры" при фильтре по статье ЭКР
+    # для договора, часть строк которого относится к ДРУГИМ статьям (пример — 36лп/26,
+    # 36лп/26/1, см. CurrentStatus.md).
     department = django_filters.NumberFilter(
         field_name='items__plan_share__department',
         label='ID подразделения (через спецификацию договора)',
@@ -49,7 +60,6 @@ class ContractFilter(django_filters.FilterSet):
     # Запрос пользователя (2026-11-26): фильтры по статье ЭКР/параграфу/внутреннему коду
     # ЭКР — та же цепочка, что и у department выше (у Contract нет своих полей
     # классификации, они на BudgetCosts строки плана через спецификацию договора).
-    # "Хотя бы одна строка спецификации подходит" — та же семантика, что у department.
     economic_class = django_filters.NumberFilter(
         field_name='items__plan_share__budget_cost__economic_class',
         label='ID статьи ЭКР (через спецификацию договора)',
@@ -62,12 +72,34 @@ class ContractFilter(django_filters.FilterSet):
         field_name='items__plan_share__budget_cost__internal_economic_class',
         label='ID внутреннего кода ЭКР (через спецификацию договора)',
     )
+    # Запрос пользователя (2026-11-27): селект года на "Договорах" (по умолчанию — текущий,
+    # дефолт — решение фронтенда, тот же приём, что у general-money-tab.tsx). Год — поле самой
+    # строки спецификации (ContractItem.year, "Год позиции договора"), а НЕ год подписания
+    # договора (Contract.contract_date) — так согласуется с multi_year_reservation.py и с
+    # committed_obligations в general_money_report.py (тот требует ci.year=year), и так
+    # закрывается ранее найденный остаточный разрыв сумм "Договоров" vs "Общие деньги" на
+    # строках 2027/2028 года у многолетних договоров (CurrentStatus.md, разбор 1.10.10.99).
+    year = django_filters.NumberFilter(
+        field_name='items__year', label='Год позиции спецификации договора (ContractItem.year)',
+    )
+    combined_relation_fields = (
+        'plan_item', 'department', 'economic_class', 'functional_class', 'internal_economic_class', 'year',
+    )
+    # Правка 2026-11-27: без этого договор проходил фильтр по статье ЭКР через строку
+    # спецификации, чья BudgetCosts уже ARCHIVE (заменена более новой версией при
+    # пересчёте/калибровке лимитов) — на реальных данных договор № 235 (budget_cost.id=1312,
+    # ARCHIVE) инфлировал сумму "Договоров" на 1888.19 относительно "Общие деньги"
+    # (general_money_report.compute_general_money_report — тот же ACTIVE-фильтр уже был).
+    combined_relation_extra_kwargs = {
+        'items__plan_share__status': PlanItemStatus.ACTIVE,
+        'items__plan_share__budget_cost__status': PlanItemStatus.ACTIVE,
+    }
 
     class Meta:
         model = Contract
         fields = [
             'supplier', 'plan_item', 'has_payments', 'expiring_within_days', 'department',
-            'economic_class', 'functional_class', 'internal_economic_class',
+            'economic_class', 'functional_class', 'internal_economic_class', 'year',
         ]
 
     def filter_has_payments(self, queryset, name, value):

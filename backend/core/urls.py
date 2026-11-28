@@ -29,7 +29,8 @@ from procurement.views import (PurchasesViewSet,
                                GosZakupkiPushPlanItemsAPIView, GosZakupkiDeletePlanItemsAPIView, PlanItemDetailViewSet,
                                ChangeRequestViewSet, BudgetExecutionReportAPIView,
                                DepartmentArticleLimitViewSet, GeneralMoneyReportAPIView, PlanShareViewSet,
-                               KindOfPaymentViewSet, BudgetQuarterlyLimitViewSet,
+                               KindOfPaymentViewSet, BudgetQuarterlyLimitViewSet, CustomCategoryViewSet,
+                               PlanItemHistoryEventViewSet, PlanItemHistoryEventTypeViewSet,
                                )
 from procurement.views import (get_purchases_view, get_purchases_items, get_data_gpz)
 from authentication.views import UserViewSet, MeAPIView
@@ -59,6 +60,11 @@ router.register(r'contract_quarterly_finance', ContractQuarterlyFinanceViewSet, 
 router.register(r'departments', DepartmentViewSet, basename='departments')
 router.register(r'change_requests', ChangeRequestViewSet, basename='change_requests')
 router.register(r'department_article_limits', DepartmentArticleLimitViewSet, basename='department_article_limits')
+router.register(r'custom_categories', CustomCategoryViewSet, basename='custom_categories')
+router.register(r'plan_item_history_events', PlanItemHistoryEventViewSet, basename='plan_item_history_events')
+router.register(
+    r'plan_item_history_event_types', PlanItemHistoryEventTypeViewSet, basename='plan_item_history_event_types',
+)
 router.register(r'budget_quarterly_limit', BudgetQuarterlyLimitViewSet, basename='budget_quarterly_limit')
 router.register(r'users', UserViewSet, basename='users')
 

@@ -21,6 +21,12 @@ class DepartmentArticleLimitSerializer(serializers.ModelSerializer):
     Перевод DRAFT -> ACTIVE — отдельный action `activate` (см. views/departmentArticleLimit.py),
     не через PATCH статуса."""
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+    # "Элемент" (2026-11-27, запрос пользователя): 7-значный код-группа, родитель
+    # internal_economic_class в иерархии InternalEconomicClassifier (см. decoder_iec()) — не
+    # хранится на модели, считается пачкой на уровне list() (views/departmentArticleLimit.py::
+    # get_element_map) и кладётся в context, как plan_amount_map/paid_amount_map ниже.
+    element_code = serializers.SerializerMethodField()
+    element_name = serializers.SerializerMethodField()
     functional_code = serializers.CharField(source='functional_class.code_api', read_only=True)
     functional_description = serializers.CharField(source='functional_class.description', read_only=True)
     economic_code = serializers.CharField(source='economic_class.code_api', read_only=True)
@@ -40,7 +46,7 @@ class DepartmentArticleLimitSerializer(serializers.ModelSerializer):
     class Meta:
         model = DepartmentArticleLimit
         fields = [
-            'id', 'status', 'status_display',
+            'id', 'status', 'status_display', 'element_code', 'element_name',
             'functional_class', 'functional_code', 'functional_description',
             'economic_class', 'economic_code', 'economic_description',
             'internal_economic_class', 'internal_economic_class_code', 'internal_economic_class_name',
@@ -60,6 +66,20 @@ class DepartmentArticleLimitSerializer(serializers.ModelSerializer):
         # сообщением) — здесь он не нужен и мешает архивации+созданию новой версии при смене
         # суммы (см. CurrentStatus.md, 2026-11-26).
         validators = []
+
+    def get_element_code(self, obj):
+        return self._element(obj)[0]
+
+    def get_element_name(self, obj):
+        return self._element(obj)[1]
+
+    def _element(self, obj):
+        element_map = self.context.get('element_map')
+        if element_map is not None:
+            return element_map.get(obj.internal_economic_class_id, (None, None))
+        return dl_service.get_element_map([obj.internal_economic_class_id]).get(
+            obj.internal_economic_class_id, (None, None),
+        )
 
     def get_plan_amount(self, obj):
         plan_map = self.context.get('plan_amount_map')

@@ -18,6 +18,7 @@ export const ROUTES = {
   DEPARTMENTS: `/departments`,
   CODES_OKRB: `/codes-okrb`,
   INTERNAL_ECONOMIC_CODE: `/internal-economic-code`,
+  CUSTOM_CATEGORIES: `/custom-categories`,
   DEPARTMENT_LIMITS: `/department-limits`,
   REPORTS: `/reports`,
   REPORTS_GENERAL_MONEY: `/reports/general-money`,

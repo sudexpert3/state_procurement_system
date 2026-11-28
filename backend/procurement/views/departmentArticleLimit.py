@@ -1,8 +1,10 @@
+import django_filters
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from core.choices import PlanItemStatus
@@ -12,6 +14,28 @@ from procurement.serializers import (
     DepartmentArticleLimitSerializer, ArticleAvailabilitySerializer, OverspendSummaryLineSerializer,
 )
 from procurement.services import department_limits as dl_service
+
+
+class DepartmentArticleLimitFilter(django_filters.FilterSet):
+    # Запрос пользователя (2026-11-27): «элемент» — 7-значный код-группа иерархии
+    # InternalEconomicClassifier (пример: 1101008, 1100701), родитель 10-значного
+    # internal_economic_class этой записи. Фильтруем напрямую по префиксу кода — без
+    # денормализованного поля на модели, та же техника, что уже decoder_iec() использует
+    # для резолва кода в реальную строку справочника (см. dl_service.get_element_map).
+    element = django_filters.CharFilter(
+        field_name='internal_economic_class__code', lookup_expr='startswith',
+        label='Код элемента (7 знаков, например 1101008)',
+    )
+    # Запрос пользователя (2026-11-27): фильтр по кастомной категории (справочник
+    # CustomCategory, не связан с естественной иерархией InternalEconomicClassifier —
+    # произвольная группировка внутренних кодов, заданная финансистом).
+    category = django_filters.NumberFilter(
+        field_name='internal_economic_class__custom_categories', label='ID кастомной категории',
+    )
+
+    class Meta:
+        model = DepartmentArticleLimit
+        fields = ['status', 'functional_class', 'economic_class', 'internal_economic_class', 'department', 'year']
 
 
 class DepartmentArticleLimitViewSet(viewsets.ModelViewSet):
@@ -46,10 +70,17 @@ class DepartmentArticleLimitViewSet(viewsets.ModelViewSet):
     )
     serializer_class = DepartmentArticleLimitSerializer
     filter_backends = [DjangoFilterBackend]
-    filterset_fields = ['status', 'functional_class', 'economic_class', 'internal_economic_class', 'department', 'year']
+    filterset_class = DepartmentArticleLimitFilter
 
     def get_permissions(self):
-        return [has_capability('department_limits')()]
+        # Исправлено (2026-11-28, баг найден фронтендом): чтение (list/retrieve/
+        # article_availability/overspend_summary) должно быть AllowAny, как и у остальных
+        # вьюсетов в однопользовательском режиме (см. ContractViewSet.get_permissions(),
+        # CustomCategoryViewSet.get_permissions()) — раньше capability требовалась на ВСЕ
+        # действия, из-за чего страница «Распределение лимитов» получала 401 на простом GET.
+        if self.action in ('create', 'update', 'partial_update', 'destroy', 'activate'):
+            return [has_capability('department_limits')()]
+        return [AllowAny()]
 
     def list(self, request, *args, **kwargs):
         """Переопределён, чтобы считать `plan_amount`/`paid_amount` ОДНИМ проходом на всю
@@ -62,9 +93,11 @@ class DepartmentArticleLimitViewSet(viewsets.ModelViewSet):
 
         plan_amount_map = {key: dl_service.compute_reserved_by_plan_share(*key) for key in keys}
         paid_amount_map = {key: dl_service.compute_paid_actual_by_department(*key) for key in keys}
+        element_map = dl_service.get_element_map({o.internal_economic_class_id for o in objects})
         context = self.get_serializer_context()
         context['plan_amount_map'] = plan_amount_map
         context['paid_amount_map'] = paid_amount_map
+        context['element_map'] = element_map
 
         serializer = self.get_serializer(objects, many=True, context=context)
         if page is not None:

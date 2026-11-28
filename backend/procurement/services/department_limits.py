@@ -25,10 +25,43 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from core.choices import PlanItemStatus
-from procurement.models import ArticleQuarterlyAllocation, DepartmentArticleLimit, PlanShare, TreasuryPayment
+from procurement.models import (
+    ArticleQuarterlyAllocation, DepartmentArticleLimit, InternalEconomicClassifier, PlanShare, TreasuryPayment,
+)
+from procurement.services.decoder_internal_economic_class import decoder_iec
 from procurement.services.multi_year_reservation import (
     compute_prior_years_budget_costs_by_article, compute_reserved_amount_by_article,
 )
+
+
+def get_element_map(internal_economic_class_ids):
+    """Карта {internal_economic_class_id: (element_code, element_name)} для столбца "Элемент"
+    (2026-11-27, запрос пользователя) — 7-значный код-группа, родитель internal_economic_class
+    в иерархии InternalEconomicClassifier (переиспользуем decoder_iec(), а не пишем новую
+    логику резолва кода в реальную строку справочника). Считается ОДНИМ проходом по всем
+    уникальным id страницы (тот же приём, что compute_reserved_by_plan_share/
+    compute_paid_actual_by_department в list() вьюсета — не на каждую строку отдельно)."""
+    codes_by_id = dict(
+        InternalEconomicClassifier.objects.filter(pk__in=internal_economic_class_ids).values_list('id', 'code')
+    )
+    article_id_by_iec_id = {}
+    element_ids = set()
+    for iec_id, code in codes_by_id.items():
+        *_, article_id = decoder_iec(InternalEconomicClassifier(code=code))
+        article_id_by_iec_id[iec_id] = article_id
+        if article_id:
+            element_ids.add(article_id)
+
+    elements = {
+        row_id: (row_code, row_name)
+        for row_id, row_code, row_name in
+        InternalEconomicClassifier.objects.filter(pk__in=element_ids).values_list('id', 'code', 'name')
+    }
+
+    return {
+        iec_id: elements.get(article_id, (None, None))
+        for iec_id, article_id in article_id_by_iec_id.items()
+    }
 
 
 def compute_reserved_by_plan_share(internal_economic_class_id, department_id, year):

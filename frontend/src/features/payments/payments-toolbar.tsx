@@ -1,7 +1,7 @@
 import type { DateRange } from "react-day-picker";
 import type { Department, KindOfPayment } from "@/shared/api/schema";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { SearchIcon } from "lucide-react";
 
@@ -33,19 +33,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 
 import { PaymentsDateRangeFilter } from "./payments-date-range-filter";
-
-// Узел дерева /api/departments/ — sub_departments в OpenAPI-схеме типизирован
-// как string (известный баг бэка, см. CurrentStatus.md), реально всегда
-// массив узлов (тот же приём, что в contracts/contracts-toolbar.tsx).
-const flattenDepartments = (nodes: Department[]): Department[] =>
-  nodes.flatMap((node) => [
-    node,
-    ...flattenDepartments(
-      (node.sub_departments as unknown as Department[] | undefined) ?? [],
-    ),
-  ]);
 
 type CodeOption = { id: number; label: string };
 
@@ -142,11 +132,6 @@ export type QuarterFilterValue =
   | (typeof QUARTER_OPTIONS)[number]["value"]
   | "all";
 
-// Текущий год ± пара лет назад — реестр содержит в основном платежи
-// текущего финансового года, полного справочника годов на бэке нет.
-const currentYear = new Date().getFullYear();
-const YEAR_OPTIONS = [currentYear, currentYear - 1, currentYear - 2];
-
 type Props = {
   search: string;
   onSearchChange: (value: string) => void;
@@ -196,12 +181,39 @@ export const PaymentsToolbar = ({
     rqClient.useQuery("get", "/api/functional_code/", {});
   const { data: economicCodes, isLoading: isEconomicLoading } =
     rqClient.useQuery("get", "/api/economic_code/", {});
+  // Сужение селекта "Внутренний код ЭКР" по выбранной статье (запрос
+  // пользователя, 2026-11-27, п.6) — при `?economic_class=<id>` бэкенд
+  // отдаёт ПЛОСКИЙ список кодов, хоть раз встречавшихся с этой статьёй в
+  // BudgetCosts, а не дерево — `is_active: undefined` нужен, чтобы TS не
+  // включил weak-type detection на объекте без ни одного легитимного по
+  // OpenAPI-схеме ключа (параметр `economic_class` там необъявленный).
+  const internalCodesQueryParams =
+    economicClassFilter !== "all"
+      ? { is_active: undefined, economic_class: economicClassFilter }
+      : {};
   const { data: internalCodes, isLoading: isInternalLoading } =
-    rqClient.useQuery("get", "/api/internal_economic_code/", {});
+    rqClient.useQuery("get", "/api/internal_economic_code/", {
+      params: { query: internalCodesQueryParams },
+    });
   const { data: departmentsTree, isLoading: isDepartmentsLoading } =
     rqClient.useQuery("get", "/api/departments/", {
       params: { query: { is_active: true } },
     });
+  // Диапазон годов для селекта "Год" — те же годовые планы, что и на
+  // "Реестре закупок"/"Договорах" (contracts-toolbar.tsx), одна точка
+  // истины на все разделы вместо захардкоженного диапазона.
+  const { data: purchases } = rqClient.useQuery("get", "/api/purchases/", {});
+  const years = useMemo(
+    () =>
+      [
+        ...new Set(
+          (purchases ?? [])
+            .map((p) => p.year)
+            .filter((year): year is number => year != null),
+        ),
+      ].sort((a, b) => b - a),
+    [purchases],
+  );
 
   const functionalCodeOptions = useMemo(
     () =>
@@ -223,24 +235,54 @@ export const PaymentsToolbar = ({
     [economicCodes],
   );
 
-  const internalEconomicCodeOptions = useMemo(
-    () =>
-      sortOptions(
-        flattenLeaves(
-          (internalCodes ?? []) as unknown as InternalEconomicNode[],
-        ),
-      ),
-    [internalCodes],
-  );
+  const internalEconomicCodeOptions = useMemo(() => {
+    if (economicClassFilter !== "all") {
+      // Уже плоский список (см. internalCodesQueryParams выше) — без
+      // sub_codes, flattenLeaves() тут не нужен (и сломался бы).
+      return sortOptions(
+        (
+          (internalCodes ?? []) as unknown as {
+            id: number;
+            code: string;
+            name: string;
+          }[]
+        ).map((c) => ({ id: c.id, label: `${c.code} — ${c.name}` })),
+      );
+    }
+    return sortOptions(
+      flattenLeaves((internalCodes ?? []) as unknown as InternalEconomicNode[]),
+    );
+  }, [internalCodes, economicClassFilter]);
 
+  // Если сменили статью и ранее выбранный внутренний код выпал из нового
+  // (суженного) списка — сбрасываем его, а не оставляем "невидимое" значение.
+  useEffect(() => {
+    if (
+      !isInternalLoading &&
+      internalEconomicClassFilter !== "all" &&
+      !internalEconomicCodeOptions.some(
+        (o) => o.id === internalEconomicClassFilter,
+      )
+    ) {
+      onInternalEconomicClassFilterChange("all");
+    }
+  }, [
+    internalEconomicCodeOptions,
+    isInternalLoading,
+    internalEconomicClassFilter,
+    onInternalEconomicClassFilterChange,
+  ]);
+
+  // Подразделения — списком по алфавиту (запрос пользователя, 2026-11-27,
+  // п.7), а не в порядке ответа API.
   const departmentOptions = useMemo(
     () =>
-      flattenDepartments(
-        (departmentsTree ?? []) as unknown as Department[],
-      ).map((department) => ({
-        id: department.id,
-        label: department.short_name,
-      })),
+      flattenDepartments((departmentsTree ?? []) as unknown as Department[])
+        .map((department) => ({
+          id: department.id,
+          label: department.short_name,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, "ru")),
     [departmentsTree],
   );
   const selectedDepartments = departmentOptions.filter((d) =>
@@ -260,27 +302,24 @@ export const PaymentsToolbar = ({
         />
       </InputGroup>
       <PaymentsDateRangeFilter value={dateRange} onChange={onDateRangeChange} />
-      {/* Кнопки года/квартала — по аналогии с YearToggle на «Реестре закупок» (plan-items/list/year-toggle.tsx) */}
-      <div className="flex flex-wrap gap-1">
-        <Button
-          type="button"
-          size="sm"
-          variant={yearFilter === "all" ? "default" : "outline"}
-          onClick={() => onYearFilterChange("all")}>
-          Все годы
-        </Button>
-        {YEAR_OPTIONS.map((year) => (
-          <Button
-            key={year}
-            type="button"
-            size="sm"
-            variant={yearFilter === year ? "default" : "outline"}
-            onClick={() => onYearFilterChange(year)}>
-            {year}
-          </Button>
-        ))}
-      </div>
-
+      <Select
+        value={String(yearFilter)}
+        onValueChange={(v) => onYearFilterChange(v === "all" ? v : Number(v))}>
+        <SelectTrigger className="w-32 bg-white">
+          <SelectValue placeholder="Год..." />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          <SelectGroup>
+            <SelectItem value="all">Все годы</SelectItem>
+            {years.map((year) => (
+              <SelectItem key={year} value={String(year)}>
+                {year}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      {/* Кнопки квартала — по аналогии с YearToggle на «Реестре закупок» (plan-items/list/year-toggle.tsx) */}
       <div className="flex flex-wrap gap-1">
         <Button
           type="button"

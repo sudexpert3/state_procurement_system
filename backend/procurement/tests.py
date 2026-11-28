@@ -14,7 +14,7 @@ from core.choices import (
 from procurement.models import (
     PlanItem, PlanItemDetail, BudgetCosts, PlanShare, Department, Contract, ContractItem,
     Supplier, Purchases, ChangeRequest, BudgetQuarterlyLimit, InternalEconomicClassifier,
-    TreasuryPayment, KindOfPayment, ContractQuarterlyFinance, Buyer,
+    TreasuryPayment, KindOfPayment, ContractQuarterlyFinance, Buyer, DepartmentArticleLimit,
 )
 from procurement.serializers.planShare import PlanShareSerializer
 from procurement.serializers.planItemDetail import PlanItemDetailSerializer
@@ -1329,6 +1329,82 @@ class GoszakupkiPushTestCase(TestCase):
         self.assertEqual(result['deleted_purchases_item_ids'], [])
 
 
+class PlanItemHistoryEventTestCase(TestCase):
+    """Вкладка «История реализации» (2026-11-27, запрос пользователя): создание доступно
+    всем (закупщик добавляет события по кнопкам), правка/удаление — только финансист/админ."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+        from procurement.models import PlanItemHistoryEventType
+
+        self.plan_item = PlanItem.objects.create(
+            plan_purchase=Purchases.objects.create(year=2026), num='2026-TEST-HIST-1',
+        )
+        self.event_type = PlanItemHistoryEventType.objects.first()
+        self.assertIsNotNone(self.event_type)  # должен быть засеян миграцией 0054
+
+        self.anon_client = APIClient()
+        self.financier_client = APIClient()
+        financier = get_user_model().objects.create_user(username='financier_hist', password='x')
+        financier.profile.role = UserRoleType.FINANCIER
+        financier.profile.save()
+        self.financier_client.force_authenticate(user=financier)
+
+        self.buyer_client = APIClient()
+        buyer = get_user_model().objects.create_user(username='buyer_hist', password='x')
+        buyer.profile.role = UserRoleType.PURCHASING_SPECIALIST
+        buyer.profile.save()
+        self.buyer_client.force_authenticate(user=buyer)
+
+    def _create_event(self, client):
+        return client.post('/api/plan_item_history_events/', {
+            'plan_item': self.plan_item.pk, 'event_type': self.event_type.pk,
+        }, format='json')
+
+    def test_event_type_catalog_has_nine_seeded_values_in_order(self):
+        from procurement.models import PlanItemHistoryEventType
+        names = list(PlanItemHistoryEventType.objects.order_by('order').values_list('name', flat=True))
+        self.assertEqual(names, [
+            'Изучение предельной стоимости', 'Проведение конкурса', 'Проведение ЭА',
+            'Проведение ЗЦП', 'Проведение процедуры закупки из ОИ', 'Подготовка договора',
+            'Проведение повторной процедуры', 'Проведение ОИ после конкурентной процедуры',
+            'Завершена',
+        ])
+
+    def test_anonymous_can_create_event(self):
+        response = self._create_event(self.anon_client)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['event_type_detail']['name'], self.event_type.name)
+
+    def test_buyer_can_create_but_not_edit_or_delete(self):
+        from procurement.models import PlanItemHistoryEvent
+        created = self._create_event(self.buyer_client)
+        self.assertEqual(created.status_code, 201, created.data)
+        event_id = created.data['id']
+
+        patch_response = self.buyer_client.patch(
+            f'/api/plan_item_history_events/{event_id}/', {'occurred_at': '2026-01-01T00:00:00Z'}, format='json',
+        )
+        self.assertEqual(patch_response.status_code, 403)
+
+        delete_response = self.buyer_client.delete(f'/api/plan_item_history_events/{event_id}/')
+        self.assertEqual(delete_response.status_code, 403)
+        self.assertTrue(PlanItemHistoryEvent.objects.filter(pk=event_id).exists())
+
+    def test_financier_can_edit_and_delete(self):
+        created = self._create_event(self.financier_client)
+        event_id = created.data['id']
+
+        patch_response = self.financier_client.patch(
+            f'/api/plan_item_history_events/{event_id}/', {'occurred_at': '2026-01-01T00:00:00Z'}, format='json',
+        )
+        self.assertEqual(patch_response.status_code, 200, patch_response.data)
+
+        delete_response = self.financier_client.delete(f'/api/plan_item_history_events/{event_id}/')
+        self.assertEqual(delete_response.status_code, 204)
+
+
 class DepartmentArticleLimitDirectEditTestCase(TestCase):
     """Страница «Распределение лимитов» (решение пользователя 2026-11-23) — правится
     напрямую (CRUD + activate), без ChangeRequest/согласования. Доступ — только финансист/
@@ -1649,6 +1725,147 @@ class DepartmentArticleLimitDirectEditTestCase(TestCase):
         self.assertEqual(Decimal(line['overspend_amount']), Decimal('100000.00'))  # 600000-500000
 
 
+class DepartmentArticleLimitElementAndCategoryFilterTestCase(TestCase):
+    """Пункты 5 и 8 (2026-11-27, запрос пользователя): столбец/фильтр "Элемент" (7-значный
+    код-предок internal_economic_class) и фильтр по кастомной категории на «Распределение
+    лимитов»."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+        from procurement.models import FunctionalCode, ExternalEconomicCode, CustomCategory
+
+        self.client = APIClient()
+        user = get_user_model().objects.create_user(username='financier_elem', password='x')
+        user.profile.role = UserRoleType.FINANCIER
+        user.profile.save()
+        self.client.force_authenticate(user=user)
+
+        self.func = FunctionalCode.objects.create(code_api='03 12 00 039', description='ГКСЭ')
+        self.econ = ExternalEconomicCode.objects.create(code_api='1 10 10 99', description='Прочие расходы')
+        self.department = Department.objects.create(full_name='Отдел Э1', short_name='Э1')
+
+        # Иерархия: 1101008 (группа) -> 1101008172 (лист, в категории "ПО").
+        self.group = InternalEconomicClassifier.objects.create(code='1101008', name='Прочие текущие расходы')
+        self.leaf_in_category = InternalEconomicClassifier.objects.create(
+            code='1101008172', name='ПО (лист)', parent=self.group,
+        )
+        self.leaf_other = InternalEconomicClassifier.objects.create(
+            code='1101008999', name='Другой лист', parent=self.group,
+        )
+        self.category = CustomCategory.objects.create(name='ПО тест')
+        self.category.internal_codes.add(self.leaf_in_category)
+
+        self.limit_in_category = DepartmentArticleLimit.objects.create(
+            functional_class=self.func, economic_class=self.econ,
+            internal_economic_class=self.leaf_in_category, department=self.department,
+            year=2026, amount=Decimal('1000.00'), status=PlanItemStatus.ACTIVE,
+        )
+        self.limit_other = DepartmentArticleLimit.objects.create(
+            functional_class=self.func, economic_class=self.econ,
+            internal_economic_class=self.leaf_other, department=self.department,
+            year=2026, amount=Decimal('2000.00'), status=PlanItemStatus.ACTIVE,
+        )
+
+    def test_element_code_derived_from_leaf_parent(self):
+        response = self.client.get('/api/department_article_limits/', {'year': 2026})
+        self.assertEqual(response.status_code, 200)
+        by_id = {row['id']: row for row in response.data['results']}
+        self.assertEqual(by_id[self.limit_in_category.pk]['element_code'], '1101008')
+        self.assertEqual(by_id[self.limit_other.pk]['element_code'], '1101008')
+
+    def test_element_filter_matches_only_that_group(self):
+        response = self.client.get('/api/department_article_limits/', {'element': '1101008'})
+        self.assertEqual(len(response.data['results']), 2)
+
+        response = self.client.get('/api/department_article_limits/', {'element': '1100701'})
+        self.assertEqual(len(response.data['results']), 0)
+
+    def test_category_filter_matches_only_categorized_code(self):
+        response = self.client.get(
+            '/api/department_article_limits/', {'category': self.category.pk},
+        )
+        ids = {row['id'] for row in response.data['results']}
+        self.assertEqual(ids, {self.limit_in_category.pk})
+
+
+class InternalEconomicCodeNarrowedByEconomicClassTestCase(TestCase):
+    """Пункт 6 (2026-11-27, запрос пользователя): сужение `/api/internal_economic_code/` по
+    `?economic_class=` до кодов, реально встречавшихся с этой статьёй в BudgetCosts."""
+
+    def setUp(self):
+        from procurement.models import FunctionalCode, ExternalEconomicCode
+
+        self.func = FunctionalCode.objects.create(code_api='03 12 00 039', description='ГКСЭ')
+        self.econ1 = ExternalEconomicCode.objects.create(code_api='1 10 03 99', description='Статья 1')
+        self.econ2 = ExternalEconomicCode.objects.create(code_api='1 10 10 99', description='Статья 2')
+        self.iec1 = InternalEconomicClassifier.objects.create(code='1100300001', name='Код статьи 1')
+        self.iec2 = InternalEconomicClassifier.objects.create(code='1101000001', name='Код статьи 2')
+
+        plan_item = PlanItem.objects.create(plan_purchase=Purchases.objects.create(year=2026), num='2026-TEST-IEC-1')
+        BudgetCosts.objects.create(
+            plan_item=plan_item, status=PlanItemStatus.ACTIVE, purchases_items_id=1,
+            year=2026, functional_class=self.func, economic_class=self.econ1, internal_economic_class=self.iec1,
+        )
+        BudgetCosts.objects.create(
+            plan_item=plan_item, status=PlanItemStatus.ACTIVE, purchases_items_id=2,
+            year=2026, functional_class=self.func, economic_class=self.econ2, internal_economic_class=self.iec2,
+        )
+
+    def test_narrowed_to_codes_actually_used_with_that_article(self):
+        from rest_framework.test import APIClient
+        client = APIClient()
+
+        response = client.get('/api/internal_economic_code/', {'economic_class': self.econ1.pk})
+        self.assertEqual(response.status_code, 200)
+        codes = {row['code'] for row in response.data}
+        self.assertEqual(codes, {self.iec1.code})
+
+        response = client.get('/api/internal_economic_code/', {'economic_class': self.econ2.pk})
+        codes = {row['code'] for row in response.data}
+        self.assertEqual(codes, {self.iec2.code})
+
+
+class CustomCategoryTestCase(TestCase):
+    """Пункт 8 (2026-11-27, запрос пользователя) — CRUD справочника кастомных категорий."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.admin = get_user_model().objects.create_user(username='admin_cc', password='x')
+        self.admin.profile.role = UserRoleType.ADMIN_MAIN
+        self.admin.profile.save()
+
+        self.iec = InternalEconomicClassifier.objects.create(code='1101008172', name='Тестовый код')
+
+    def test_create_requires_department_limits_capability(self):
+        from rest_framework.test import APIClient
+        anon_client = APIClient()
+        response = anon_client.post('/api/custom_categories/', {'name': 'Новая категория'}, format='json')
+        self.assertEqual(response.status_code, 401)
+
+    def test_admin_can_create_and_attach_codes(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post('/api/custom_categories/', {
+            'name': 'Новая категория', 'internal_codes': [self.iec.pk],
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['internal_codes_detail'][0]['code'], '1101008172')
+
+    def test_anyone_can_read(self):
+        from rest_framework.test import APIClient
+        from procurement.models import CustomCategory
+        CustomCategory.objects.create(name='Читаемая категория')
+        anon_client = APIClient()
+        response = anon_client.get('/api/custom_categories/')
+        self.assertEqual(response.status_code, 200)
+        # +3 — категории из data-миграции 0052_seed_custom_categories (ПО/Реагенты/Прочие),
+        # применяются и в тестовой БД.
+        self.assertIn('Читаемая категория', {row['name'] for row in response.data})
+
+
 class DepartmentLimitAvailabilityTestCase(TestCase):
     """compute_available_department_limit() — остаток лимита держателя за вычетом уже
     зарезервированного через PlanShare (решение пользователя 2026-11-03)."""
@@ -1786,9 +2003,22 @@ class GeneralMoneyReportTestCase(TestCase):
 
         self.assertEqual(row['entered_into_plan'], Decimal('100000.00'))  # 60000 + 40000
         self.assertEqual(row['unallocated_limit'], Decimal('150000.00'))  # 250000 - 100000
+        # Разбивка "Внесено в ГПЗ" по is_public (2026-11-27): plan_item_pub (60000, is_public) +
+        # plan_item_nonpub (40000, не публикуется) — та же сумма 100000, но раздельно.
+        self.assertEqual(row['entered_into_plan_public'], Decimal('60000.00'))
+        self.assertEqual(row['entered_into_plan_non_public'], Decimal('40000.00'))
 
-        self.assertEqual(row['committed_obligations'], Decimal('30000.00'))
-        self.assertEqual(row['remainder_unobligated'], Decimal('320000.00'))  # 500000-30000-150000
+        # "Сумма договоров" (2026-11-27) — старая формула committed_obligations, теперь отдельный
+        # столбец: договор на часть непубликуемой позиции (plan_item_nonpub).
+        self.assertEqual(row['contracts_sum'], Decimal('30000.00'))
+        # "Нет реализации ГПЗ" (2026-11-27) — plan_item_pub (60000) не имеет НИ ОДНОГО договора;
+        # plan_item_nonpub (40000) договор есть — не попадает.
+        self.assertEqual(row['no_contract_items_sum'], Decimal('60000.00'))
+        # Новое committed_obligations = contracts_sum(30000) + свободные платежи(0, в базовом
+        # фикстуре их нет — единственный TreasuryPayment привязан к contract2) +
+        # no_contract_items_sum(60000).
+        self.assertEqual(row['committed_obligations'], Decimal('90000.00'))
+        self.assertEqual(row['remainder_unobligated'], Decimal('260000.00'))  # 500000-90000-150000
 
         self.assertEqual(row['paid_actual'], Decimal('20000.00'))
         self.assertEqual(row['remainder_with_actual'], Decimal('480000.00'))  # 500000-20000
@@ -1805,6 +2035,9 @@ class GeneralMoneyReportTestCase(TestCase):
         rows = compute_general_money_report(year=2026)
         row = rows[0]
         self.assertEqual(row['paid_actual'], Decimal('25000.00'))  # 20000 + 5000
+        # Свободная платёжка (contract=None) выше — компонент committed_obligations (2026-11-27):
+        # 30000 (contracts_sum) + 5000 (свободные платежи) + 60000 (нет реализации) = 95000.
+        self.assertEqual(row['committed_obligations'], Decimal('95000.00'))
 
     def test_is_calibrated_true_even_when_allocated_limit_zero(self):
         """Запрос фронтенда (2026-11-20): allocated_limit == 0 — легитимный результат

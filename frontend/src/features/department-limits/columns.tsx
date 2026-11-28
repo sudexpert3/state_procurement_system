@@ -90,6 +90,18 @@ export const createColumns = (
     ),
   },
   {
+    accessorKey: "element_code",
+    header: "Элемент",
+    cell: ({ row }) => (
+      <DataTableCell className="flex max-w-40 flex-col text-left">
+        <span>{row.original.element_code}</span>
+        <span className="text-muted-foreground text-xs wrap-break-word whitespace-normal">
+          {row.original.element_name}
+        </span>
+      </DataTableCell>
+    ),
+  },
+  {
     accessorKey: "economic_code",
     header: "Статья",
     cell: ({ getValue }) => (

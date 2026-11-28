@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { PlusIcon } from "lucide-react";
+import { useSearchParams } from "react-router";
 
 import { PaymentForm } from "@/services/payments";
 import { rqClient } from "@/shared/api/instance";
@@ -23,6 +24,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/shared/components/ui/card";
+import { useLocalStorageState } from "@/shared/lib/react/use-local-storage-state";
 
 import { usePaymentsDelete } from "./hooks/use-payments-delete";
 import { createColumns } from "./columns";
@@ -38,21 +40,118 @@ import {
 // и "Реестре договоров" (см. contracts.page.tsx/FULL_LIST_LIMIT).
 const FULL_LIST_LIMIT = 10000;
 
+// Фильтры страницы (кроме поиска/пагинации, которые уже синхронизированы с
+// URL через useServerSearch/useServerPagination) раньше жили только в
+// useState — при перезагрузке страницы или переходе на другую страницу и
+// обратно (без query-параметров) полностью слетали. Та же схема
+// URL→localStorage→дефолт, что уже реализована на "Реестре договоров"
+// (contracts.page.tsx) и "Распределении лимитов" (department-limits.page.tsx):
+// URL в приоритете (переживает browser back/forward с сохранённой строкой
+// запроса), а если его нет — откат на последнее значение из localStorage.
+type StoredPaymentsFilters = {
+  quarterFilter: QuarterFilterValue;
+  yearFilter: number | "all";
+  kindFilter: number | "all";
+  economicClassFilter: ClassFilterValue;
+  functionalClassFilter: ClassFilterValue;
+  internalEconomicClassFilter: ClassFilterValue;
+  departmentsFilter: number[];
+  // Границы периода — строками (yyyy-MM-dd), не Date: localStorage хранит
+  // через JSON.stringify/parse, а Date после разбора обратно в объект не
+  // восстанавливается (останется строкой) — та же причина, что у
+  // effective_date в department-limit-form.tsx. Date-объект для
+  // PaymentsToolbar/календаря собирается из этих строк отдельно (см.
+  // dateRange ниже).
+  dateFrom: string | null;
+  dateTo: string | null;
+};
+
+// Дефолт "Года" — текущий год (как и было раньше), остальные фильтры —
+// "все"/пусто. Функция, а не статическое поле — чтобы не "заморозить" год на
+// момент сборки модуля, а брать его при каждом обращении к дефолту (тот же
+// приём, что и getDefaultStoredFilters в contracts.page.tsx).
+const getDefaultStoredFilters = (): StoredPaymentsFilters => ({
+  quarterFilter: "all",
+  yearFilter: new Date().getFullYear(),
+  kindFilter: "all",
+  economicClassFilter: "all",
+  functionalClassFilter: "all",
+  internalEconomicClassFilter: "all",
+  departmentsFilter: [],
+  dateFrom: null,
+  dateTo: null,
+});
+
 const PaymentsPage = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { limit, offset, pagination, onPaginationChange } =
     useServerPagination();
   const { search, debouncedSearch, setSearch } = useServerSearch();
-  const [dateRange, setDateRange] = useState<DateRange | undefined>();
-  const [quarterFilter, setQuarterFilter] = useState<QuarterFilterValue>("all");
-  const [yearFilter, setYearFilter] = useState<number | "all">("all");
-  const [kindFilter, setKindFilter] = useState<number | "all">("all");
-  const [economicClassFilter, setEconomicClassFilter] =
-    useState<ClassFilterValue>("all");
-  const [functionalClassFilter, setFunctionalClassFilter] =
-    useState<ClassFilterValue>("all");
-  const [internalEconomicClassFilter, setInternalEconomicClassFilter] =
-    useState<ClassFilterValue>("all");
-  const [departmentsFilter, setDepartmentsFilter] = useState<number[]>([]);
+
+  const [storedFilters, setStoredFilters] =
+    useLocalStorageState<StoredPaymentsFilters>(
+      "payments-list:filters",
+      getDefaultStoredFilters(),
+    );
+
+  const quarterParam = searchParams.get("quarter");
+  const quarterFilter: QuarterFilterValue =
+    (quarterParam as QuarterFilterValue | null) ?? storedFilters.quarterFilter;
+
+  const yearParam = searchParams.get("year");
+  const yearFilter: number | "all" =
+    yearParam != null
+      ? yearParam === "all"
+        ? "all"
+        : Number(yearParam)
+      : (storedFilters.yearFilter ?? new Date().getFullYear());
+
+  const kindParam = searchParams.get("kind");
+  const kindFilter: number | "all" =
+    kindParam != null
+      ? kindParam === "all"
+        ? "all"
+        : Number(kindParam)
+      : storedFilters.kindFilter;
+
+  const economicClassParam = searchParams.get("economic_class");
+  const economicClassFilter: ClassFilterValue =
+    economicClassParam != null
+      ? Number(economicClassParam)
+      : storedFilters.economicClassFilter;
+
+  const functionalClassParam = searchParams.get("functional_class");
+  const functionalClassFilter: ClassFilterValue =
+    functionalClassParam != null
+      ? Number(functionalClassParam)
+      : storedFilters.functionalClassFilter;
+
+  const internalEconomicClassParam = searchParams.get(
+    "internal_economic_class",
+  );
+  const internalEconomicClassFilter: ClassFilterValue =
+    internalEconomicClassParam != null
+      ? Number(internalEconomicClassParam)
+      : storedFilters.internalEconomicClassFilter;
+
+  const departmentsParam = searchParams.get("departments");
+  const departmentsFilter: number[] = departmentsParam
+    ? departmentsParam.split(",").map(Number)
+    : storedFilters.departmentsFilter;
+
+  const dateFrom = searchParams.get("date_from") ?? storedFilters.dateFrom;
+  const dateTo = searchParams.get("date_to") ?? storedFilters.dateTo;
+
+  // PaymentsToolbar/календарь ждут DateRange с Date, а не строки — собираем
+  // из dateFrom/dateTo только для отображения.
+  const dateRange: DateRange | undefined = useMemo(() => {
+    if (!dateFrom && !dateTo) return undefined;
+    return {
+      from: dateFrom ? new Date(`${dateFrom}T00:00:00`) : undefined,
+      to: dateTo ? new Date(`${dateTo}T00:00:00`) : undefined,
+    };
+  }, [dateFrom, dateTo]);
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<TreasuryPayment | null>(null);
   // Клик по строке открывает ту же карточку в режиме просмотра (readOnly) —
@@ -62,15 +161,111 @@ const PaymentsPage = () => {
 
   const kindOfPaymentQuery = rqClient.useQuery("get", "/api/kind_of_payment/");
 
+  const handleQuarterFilterChange = (value: QuarterFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, quarterFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") params.delete("quarter");
+      else params.set("quarter", value);
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleYearFilterChange = (value: number | "all") => {
+    setStoredFilters((prev) => ({ ...prev, yearFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") params.delete("year");
+      else params.set("year", String(value));
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleKindFilterChange = (value: number | "all") => {
+    setStoredFilters((prev) => ({ ...prev, kindFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") params.delete("kind");
+      else params.set("kind", String(value));
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleEconomicClassFilterChange = (value: ClassFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, economicClassFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") params.delete("economic_class");
+      else params.set("economic_class", String(value));
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleFunctionalClassFilterChange = (value: ClassFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, functionalClassFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") params.delete("functional_class");
+      else params.set("functional_class", String(value));
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleInternalEconomicClassFilterChange = (value: ClassFilterValue) => {
+    setStoredFilters((prev) => ({
+      ...prev,
+      internalEconomicClassFilter: value,
+    }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") params.delete("internal_economic_class");
+      else params.set("internal_economic_class", String(value));
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleDepartmentsFilterChange = (value: number[]) => {
+    setStoredFilters((prev) => ({ ...prev, departmentsFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value.length === 0) params.delete("departments");
+      else params.set("departments", value.join(","));
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleDateRangeChange = (value: DateRange | undefined) => {
+    const nextFrom = value?.from ? format(value.from, "yyyy-MM-dd") : null;
+    const nextTo = value?.to ? format(value.to, "yyyy-MM-dd") : null;
+    setStoredFilters((prev) => ({
+      ...prev,
+      dateFrom: nextFrom,
+      dateTo: nextTo,
+    }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (nextFrom) params.set("date_from", nextFrom);
+      else params.delete("date_from");
+      if (nextTo) params.set("date_to", nextTo);
+      else params.delete("date_to");
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
   // Границы периода включительно (бэкенд добавил 2026-11-18, см.
-  // CurrentStatus.md) — формат YYYY-MM-DD, как ожидает DRF DateFilter.
+  // CurrentStatus.md) — формат YYYY-MM-DD, как ожидает DRF DateFilter;
+  // dateFrom/dateTo уже строки в этом формате, доп. форматирование не нужно.
   const dateRangeParams = {
-    payment_date_after: dateRange?.from
-      ? format(dateRange.from, "yyyy-MM-dd")
-      : undefined,
-    payment_date_before: dateRange?.to
-      ? format(dateRange.to, "yyyy-MM-dd")
-      : undefined,
+    payment_date_after: dateFrom ?? undefined,
+    payment_date_before: dateTo ?? undefined,
   };
 
   const { data, isLoading } = rqClient.useQuery(
@@ -190,24 +385,26 @@ const PaymentsPage = () => {
                 search={search}
                 onSearchChange={setSearch}
                 dateRange={dateRange}
-                onDateRangeChange={setDateRange}
+                onDateRangeChange={handleDateRangeChange}
                 quarterFilter={quarterFilter}
-                onQuarterFilterChange={setQuarterFilter}
+                onQuarterFilterChange={handleQuarterFilterChange}
                 yearFilter={yearFilter}
-                onYearFilterChange={setYearFilter}
+                onYearFilterChange={handleYearFilterChange}
                 kindFilter={kindFilter}
-                onKindFilterChange={setKindFilter}
+                onKindFilterChange={handleKindFilterChange}
                 kindOptions={kindOfPaymentQuery.data ?? []}
                 economicClassFilter={economicClassFilter}
-                onEconomicClassFilterChange={setEconomicClassFilter}
+                onEconomicClassFilterChange={handleEconomicClassFilterChange}
                 functionalClassFilter={functionalClassFilter}
-                onFunctionalClassFilterChange={setFunctionalClassFilter}
+                onFunctionalClassFilterChange={
+                  handleFunctionalClassFilterChange
+                }
                 internalEconomicClassFilter={internalEconomicClassFilter}
                 onInternalEconomicClassFilterChange={
-                  setInternalEconomicClassFilter
+                  handleInternalEconomicClassFilterChange
                 }
                 departmentsFilter={departmentsFilter}
-                onDepartmentsFilterChange={setDepartmentsFilter}
+                onDepartmentsFilterChange={handleDepartmentsFilterChange}
               />
             </div>
           )}

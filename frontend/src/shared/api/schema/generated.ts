@@ -683,6 +683,68 @@ export interface paths {
     patch: operations["contracts_partial_update"];
     trace?: never;
   };
+  "/api/custom_categories/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * @description Справочник кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос пользователя,
+     *     страница «Распределение лимитов») — произвольная группировка, заданная финансистом, не
+     *     связанная с естественной иерархией InternalEconomicClassifier.
+     */
+    get: operations["custom_categories_list"];
+    put?: never;
+    /**
+     * @description Справочник кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос пользователя,
+     *     страница «Распределение лимитов») — произвольная группировка, заданная финансистом, не
+     *     связанная с естественной иерархией InternalEconomicClassifier.
+     */
+    post: operations["custom_categories_create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/custom_categories/{id}/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * @description Справочник кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос пользователя,
+     *     страница «Распределение лимитов») — произвольная группировка, заданная финансистом, не
+     *     связанная с естественной иерархией InternalEconomicClassifier.
+     */
+    get: operations["custom_categories_retrieve"];
+    /**
+     * @description Справочник кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос пользователя,
+     *     страница «Распределение лимитов») — произвольная группировка, заданная финансистом, не
+     *     связанная с естественной иерархией InternalEconomicClassifier.
+     */
+    put: operations["custom_categories_update"];
+    post?: never;
+    /**
+     * @description Справочник кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос пользователя,
+     *     страница «Распределение лимитов») — произвольная группировка, заданная финансистом, не
+     *     связанная с естественной иерархией InternalEconomicClassifier.
+     */
+    delete: operations["custom_categories_destroy"];
+    options?: never;
+    head?: never;
+    /**
+     * @description Справочник кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос пользователя,
+     *     страница «Распределение лимитов») — произвольная группировка, заданная финансистом, не
+     *     связанная с естественной иерархией InternalEconomicClassifier.
+     */
+    patch: operations["custom_categories_partial_update"];
+    trace?: never;
+  };
   "/api/department_article_limits/": {
     parameters: {
       query?: never;
@@ -1309,6 +1371,124 @@ export interface paths {
      *     "свободных" платёжек, относящихся на статью расходов напрямую (Этап 4.1)
      */
     patch: operations["payments_partial_update"];
+    trace?: never;
+  };
+  "/api/plan_item_history_event_types/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * @description Справочник видов событий (кнопки на вкладке «История реализации») — чтение всем,
+     *     правка справочника — тот же круг ролей, что управляет самими событиями.
+     */
+    get: operations["plan_item_history_event_types_list"];
+    put?: never;
+    /**
+     * @description Справочник видов событий (кнопки на вкладке «История реализации») — чтение всем,
+     *     правка справочника — тот же круг ролей, что управляет самими событиями.
+     */
+    post: operations["plan_item_history_event_types_create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/plan_item_history_event_types/{id}/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * @description Справочник видов событий (кнопки на вкладке «История реализации») — чтение всем,
+     *     правка справочника — тот же круг ролей, что управляет самими событиями.
+     */
+    get: operations["plan_item_history_event_types_retrieve"];
+    /**
+     * @description Справочник видов событий (кнопки на вкладке «История реализации») — чтение всем,
+     *     правка справочника — тот же круг ролей, что управляет самими событиями.
+     */
+    put: operations["plan_item_history_event_types_update"];
+    post?: never;
+    /**
+     * @description Справочник видов событий (кнопки на вкладке «История реализации») — чтение всем,
+     *     правка справочника — тот же круг ролей, что управляет самими событиями.
+     */
+    delete: operations["plan_item_history_event_types_destroy"];
+    options?: never;
+    head?: never;
+    /**
+     * @description Справочник видов событий (кнопки на вкладке «История реализации») — чтение всем,
+     *     правка справочника — тот же круг ролей, что управляет самими событиями.
+     */
+    patch: operations["plan_item_history_event_types_partial_update"];
+    trace?: never;
+  };
+  "/api/plan_item_history_events/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
+     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
+     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
+     */
+    get: operations["plan_item_history_events_list"];
+    put?: never;
+    /**
+     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
+     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
+     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
+     */
+    post: operations["plan_item_history_events_create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/plan_item_history_events/{id}/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
+     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
+     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
+     */
+    get: operations["plan_item_history_events_retrieve"];
+    /**
+     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
+     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
+     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
+     */
+    put: operations["plan_item_history_events_update"];
+    post?: never;
+    /**
+     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
+     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
+     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
+     */
+    delete: operations["plan_item_history_events_destroy"];
+    options?: never;
+    head?: never;
+    /**
+     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
+     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
+     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
+     */
+    patch: operations["plan_item_history_events_partial_update"];
     trace?: never;
   };
   "/api/plan_items/": {
@@ -2192,7 +2372,9 @@ export interface components {
       contract_cost: string;
       readonly department_detail: components["schemas"]["Department"];
       readonly economic_class_detail: components["schemas"]["ExternalEconomicCode"];
+      readonly functional_class_detail: components["schemas"]["FunctionalCode"];
       readonly internal_economic_class_detail: components["schemas"]["InternalEconomicClassifier"];
+      readonly is_active_budget_line: boolean;
     };
     /**
      * @description Квартальный план/факт договора (Этап 4.3) — специалист вручную корректирует
@@ -2232,6 +2414,21 @@ export interface components {
       /** Format: decimal */
       inner_cost: string;
     };
+    /**
+     * @description CRUD справочника кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос
+     *     пользователя) — `internal_codes` пишется как список id (стандартный PrimaryKeyRelated
+     *     для M2M), `internal_codes_detail` — вложенное отображение код+название для фронтенда.
+     */
+    CustomCategory: {
+      readonly id: number;
+      /** Название категории */
+      name: string;
+      /** Действующая категория */
+      is_active?: boolean;
+      /** Внутренние коды ЭКР */
+      internal_codes?: number[];
+      readonly internal_codes_detail: components["schemas"]["InternalEconomicClassifier"][];
+    };
     /** @description Базовый сериализатор для создания, изменения и плоского вывода подразделений */
     Department: {
       readonly id: number;
@@ -2259,6 +2456,8 @@ export interface components {
       /** Статус */
       readonly status: components["schemas"]["DepartmentArticleLimitStatusEnum"];
       readonly status_display: string;
+      readonly element_code: string;
+      readonly element_name: string;
       /** Функциональная классификация (раздел/параграф) */
       functional_class: number;
       readonly functional_code: string;
@@ -2516,6 +2715,21 @@ export interface components {
        */
       previous?: string | null;
       results: components["schemas"]["PlanItemDetail"][];
+    };
+    PaginatedPlanItemHistoryEventList: {
+      /** @example 123 */
+      count: number;
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?offset=400&limit=100
+       */
+      next?: string | null;
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?offset=200&limit=100
+       */
+      previous?: string | null;
+      results: components["schemas"]["PlanItemHistoryEvent"][];
     };
     PaginatedPlanItemShortList: {
       /** @example 123 */
@@ -2797,6 +3011,21 @@ export interface components {
       readonly remainder_cost?: string;
     };
     /**
+     * @description CRUD справочника кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос
+     *     пользователя) — `internal_codes` пишется как список id (стандартный PrimaryKeyRelated
+     *     для M2M), `internal_codes_detail` — вложенное отображение код+название для фронтенда.
+     */
+    PatchedCustomCategory: {
+      readonly id?: number;
+      /** Название категории */
+      name?: string;
+      /** Действующая категория */
+      is_active?: boolean;
+      /** Внутренние коды ЭКР */
+      internal_codes?: number[];
+      readonly internal_codes_detail?: components["schemas"]["InternalEconomicClassifier"][];
+    };
+    /**
      * @description CRUD строки распределения лимита по держателю (Этап «Распределение лимитов»,
      *     2026-11-23, доработано 2026-11-26) — прямое редактирование финансистом/админом, без
      *     согласования. DRAFT — редактируется целиком; ACTIVE — любое поле, кроме суммы (смену
@@ -2810,6 +3039,8 @@ export interface components {
       /** Статус */
       readonly status?: components["schemas"]["DepartmentArticleLimitStatusEnum"];
       readonly status_display?: string;
+      readonly element_code?: string;
+      readonly element_name?: string;
       /** Функциональная классификация (раздел/параграф) */
       functional_class?: number;
       readonly functional_code?: string;
@@ -2989,6 +3220,28 @@ export interface components {
       /** Закупщик */
       buyer?: number | null;
       readonly buyer_detail?: components["schemas"]["Buyer"];
+    };
+    PatchedPlanItemHistoryEvent: {
+      readonly id?: number;
+      plan_item?: number;
+      event_type?: number;
+      readonly event_type_detail?: components["schemas"]["PlanItemHistoryEventType"];
+      /**
+       * Дата события
+       * Format: date-time
+       */
+      occurred_at?: string;
+      /** Format: date-time */
+      readonly created_at?: string;
+    };
+    PatchedPlanItemHistoryEventType: {
+      readonly id?: number;
+      /** Наименование события */
+      name?: string;
+      /** Порядок кнопки */
+      order?: number;
+      /** Действующий вид события */
+      is_active?: boolean;
     };
     PatchedPlanShare: {
       readonly id?: number;
@@ -3392,6 +3645,28 @@ export interface components {
       readonly buyer_detail: components["schemas"]["Buyer"][];
       readonly aggregated_cost: components["schemas"]["CostDetailResponseSchema"];
       readonly economic_details: components["schemas"]["BudgetCostsForItem"][];
+    };
+    PlanItemHistoryEvent: {
+      readonly id: number;
+      plan_item: number;
+      event_type: number;
+      readonly event_type_detail: components["schemas"]["PlanItemHistoryEventType"];
+      /**
+       * Дата события
+       * Format: date-time
+       */
+      occurred_at?: string;
+      /** Format: date-time */
+      readonly created_at: string;
+    };
+    PlanItemHistoryEventType: {
+      readonly id: number;
+      /** Наименование события */
+      name: string;
+      /** Порядок кнопки */
+      order?: number;
+      /** Действующий вид события */
+      is_active?: boolean;
     };
     /**
      * @description Канонический сериализатор позиций ГПЗ для собственного React-фронтенда.
@@ -4905,6 +5180,8 @@ export interface operations {
         /** @description A search term. */
         search?: string;
         supplier?: number;
+        /** @description Год позиции спецификации договора (ContractItem.year) */
+        year?: number;
       };
       header?: never;
       path?: never;
@@ -5046,11 +5323,162 @@ export interface operations {
       };
     };
   };
+  custom_categories_list: {
+    parameters: {
+      query?: {
+        is_active?: boolean;
+        /** @description A search term. */
+        search?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomCategory"][];
+        };
+      };
+    };
+  };
+  custom_categories_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomCategory"];
+        "application/x-www-form-urlencoded": components["schemas"]["CustomCategory"];
+        "multipart/form-data": components["schemas"]["CustomCategory"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomCategory"];
+        };
+      };
+    };
+  };
+  custom_categories_retrieve: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Кастомная категория внутренних кодов ЭКР. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomCategory"];
+        };
+      };
+    };
+  };
+  custom_categories_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Кастомная категория внутренних кодов ЭКР. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomCategory"];
+        "application/x-www-form-urlencoded": components["schemas"]["CustomCategory"];
+        "multipart/form-data": components["schemas"]["CustomCategory"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomCategory"];
+        };
+      };
+    };
+  };
+  custom_categories_destroy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Кастомная категория внутренних кодов ЭКР. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No response body */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  custom_categories_partial_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Кастомная категория внутренних кодов ЭКР. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["PatchedCustomCategory"];
+        "application/x-www-form-urlencoded": components["schemas"]["PatchedCustomCategory"];
+        "multipart/form-data": components["schemas"]["PatchedCustomCategory"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomCategory"];
+        };
+      };
+    };
+  };
   department_article_limits_list: {
     parameters: {
       query?: {
+        /** @description ID кастомной категории */
+        category?: number;
         department?: number;
         economic_class?: number;
+        /** @description Код элемента (7 знаков, например 1101008) */
+        element?: string;
         functional_class?: number;
         internal_economic_class?: number;
         /** @description Number of results to return per page. */
@@ -5249,8 +5677,12 @@ export interface operations {
   department_article_limits_overspend_summary_list: {
     parameters: {
       query?: {
+        /** @description ID кастомной категории */
+        category?: number;
         department?: number;
         economic_class?: number;
+        /** @description Код элемента (7 знаков, например 1101008) */
+        element?: string;
         functional_class?: number;
         internal_economic_class?: number;
         /** @description Number of results to return per page. */
@@ -6260,7 +6692,9 @@ export interface operations {
       query?: {
         contract?: number;
         departments?: number[];
+        /** @description ID статьи ЭКР */
         economic_class?: number;
+        /** @description ID параграфа */
         functional_class?: number;
         internal_economic_class?: number;
         kind?: number;
@@ -6419,6 +6853,298 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TreasuryPayment"];
+        };
+      };
+    };
+  };
+  plan_item_history_event_types_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEventType"][];
+        };
+      };
+    };
+  };
+  plan_item_history_event_types_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanItemHistoryEventType"];
+        "application/x-www-form-urlencoded": components["schemas"]["PlanItemHistoryEventType"];
+        "multipart/form-data": components["schemas"]["PlanItemHistoryEventType"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEventType"];
+        };
+      };
+    };
+  };
+  plan_item_history_event_types_retrieve: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Вид события истории реализации. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEventType"];
+        };
+      };
+    };
+  };
+  plan_item_history_event_types_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Вид события истории реализации. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanItemHistoryEventType"];
+        "application/x-www-form-urlencoded": components["schemas"]["PlanItemHistoryEventType"];
+        "multipart/form-data": components["schemas"]["PlanItemHistoryEventType"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEventType"];
+        };
+      };
+    };
+  };
+  plan_item_history_event_types_destroy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Вид события истории реализации. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No response body */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  plan_item_history_event_types_partial_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Вид события истории реализации. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["PatchedPlanItemHistoryEventType"];
+        "application/x-www-form-urlencoded": components["schemas"]["PatchedPlanItemHistoryEventType"];
+        "multipart/form-data": components["schemas"]["PatchedPlanItemHistoryEventType"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEventType"];
+        };
+      };
+    };
+  };
+  plan_item_history_events_list: {
+    parameters: {
+      query?: {
+        /** @description Number of results to return per page. */
+        limit?: number;
+        /** @description The initial index from which to return the results. */
+        offset?: number;
+        plan_item?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaginatedPlanItemHistoryEventList"];
+        };
+      };
+    };
+  };
+  plan_item_history_events_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanItemHistoryEvent"];
+        "application/x-www-form-urlencoded": components["schemas"]["PlanItemHistoryEvent"];
+        "multipart/form-data": components["schemas"]["PlanItemHistoryEvent"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEvent"];
+        };
+      };
+    };
+  };
+  plan_item_history_events_retrieve: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Событие истории реализации пункта плана. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEvent"];
+        };
+      };
+    };
+  };
+  plan_item_history_events_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Событие истории реализации пункта плана. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanItemHistoryEvent"];
+        "application/x-www-form-urlencoded": components["schemas"]["PlanItemHistoryEvent"];
+        "multipart/form-data": components["schemas"]["PlanItemHistoryEvent"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEvent"];
+        };
+      };
+    };
+  };
+  plan_item_history_events_destroy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Событие истории реализации пункта плана. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No response body */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  plan_item_history_events_partial_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Событие истории реализации пункта плана. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["PatchedPlanItemHistoryEvent"];
+        "application/x-www-form-urlencoded": components["schemas"]["PatchedPlanItemHistoryEvent"];
+        "multipart/form-data": components["schemas"]["PatchedPlanItemHistoryEvent"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItemHistoryEvent"];
         };
       };
     };

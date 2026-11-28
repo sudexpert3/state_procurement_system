@@ -1,7 +1,7 @@
 import type { Table } from "@tanstack/react-table";
 import type { Department, PlanItemShort } from "@/shared/api/schema";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { rqClient } from "@/shared/api/instance";
 import { Checkbox } from "@/shared/components/ui/checkbox";
@@ -21,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 
 type FacetOption = { id: string; label: string };
 
@@ -111,17 +112,6 @@ const flattenLeaves = (nodes: InternalEconomicNode[]): FacetOption[] => {
 const sortOptions = (options: FacetOption[]) =>
   [...options].sort((a, b) => a.label.localeCompare(b.label, "ru"));
 
-// Узел дерева /api/departments/ — sub_departments в OpenAPI-схеме тоже
-// типизирован как string (тот же известный баг бэка, что и у sub_codes выше),
-// реально всегда массив узлов (см. cost-department-drawer.tsx — тот же приём).
-const flattenDepartments = (nodes: Department[]): Department[] =>
-  nodes.flatMap((node) => [
-    node,
-    ...flattenDepartments(
-      (node.sub_departments as unknown as Department[] | undefined) ?? [],
-    ),
-  ]);
-
 /** "unset" — пункт "Не определён" (`?buyer_unset=true`), "all" — без фильтра. */
 export type BuyerFilterValue = "all" | "unset" | number;
 export type DepartmentFilterValue = "all" | number;
@@ -190,8 +180,32 @@ export const RegistryFilters = ({
     rqClient.useQuery("get", "/api/functional_code/", {});
   const { data: economicCodes, isLoading: isEconomicLoading } =
     rqClient.useQuery("get", "/api/economic_code/", {});
+
+  // Сужение селекта "Внутренний код ЭКР" по выбранной статье (запрос
+  // пользователя, 2026-11-27, п.6). На этой странице фильтр статьи — КОД
+  // (code_api), не id (см. economicCodeOptions ниже, тот же ключ, что
+  // ожидает колонка таблицы "economic_code") — для `?economic_class=<id>`
+  // бэкенду нужен числовой id, резолвим его через справочник economicCodes.
+  const economicCodeFilterValue = table
+    .getColumn("economic_code")
+    ?.getFilterValue() as string | undefined;
+  const economicClassId = useMemo(
+    () =>
+      (economicCodes ?? []).find((c) => c.code_api === economicCodeFilterValue)
+        ?.id,
+    [economicCodes, economicCodeFilterValue],
+  );
+  // `is_active: undefined` нужен, чтобы TS не включил weak-type detection на
+  // объекте без ни одного легитимного по OpenAPI-схеме ключа (параметр
+  // `economic_class` там необъявленный).
+  const internalCodesQueryParams = economicClassId
+    ? { is_active: undefined, economic_class: economicClassId }
+    : {};
   const { data: internalCodes, isLoading: isInternalLoading } =
-    rqClient.useQuery("get", "/api/internal_economic_code/", {});
+    rqClient.useQuery("get", "/api/internal_economic_code/", {
+      params: { query: internalCodesQueryParams },
+    });
+
   const { data: buyers, isLoading: isBuyersLoading } = rqClient.useQuery(
     "get",
     "/api/buyers/",
@@ -202,9 +216,15 @@ export const RegistryFilters = ({
       params: { query: { is_active: true } },
     });
 
+  // Подразделения — списком по алфавиту (запрос пользователя, 2026-11-27,
+  // п.7), а не в порядке ответа API.
   const departments = useMemo(
     () =>
-      flattenDepartments((departmentsTree ?? []) as unknown as Department[]),
+      [
+        ...flattenDepartments(
+          (departmentsTree ?? []) as unknown as Department[],
+        ),
+      ].sort((a, b) => a.short_name.localeCompare(b.short_name, "ru")),
     [departmentsTree],
   );
 
@@ -228,15 +248,44 @@ export const RegistryFilters = ({
     [economicCodes],
   );
 
-  const internalEconomicCodeOptions = useMemo(
-    () =>
-      sortOptions(
-        flattenLeaves(
-          (internalCodes ?? []) as unknown as InternalEconomicNode[],
-        ),
-      ),
-    [internalCodes],
-  );
+  const internalEconomicCodeOptions = useMemo(() => {
+    if (economicClassId) {
+      // Уже плоский список (см. internalCodesQueryParams выше) — без
+      // sub_codes, flattenLeaves() тут не нужен (и сломался бы).
+      return sortOptions(
+        (
+          (internalCodes ?? []) as unknown as {
+            id: number;
+            code: string;
+            name: string;
+          }[]
+        ).map((c) => ({ id: c.code, label: `${c.code} — ${c.name}` })),
+      );
+    }
+    return sortOptions(
+      flattenLeaves((internalCodes ?? []) as unknown as InternalEconomicNode[]),
+    );
+  }, [internalCodes, economicClassId]);
+
+  // Если сменили статью и ранее выбранный внутренний код выпал из нового
+  // (суженного) списка — сбрасываем его, а не оставляем "невидимое" значение.
+  const internalCodeFilterValue = table
+    .getColumn("internal_economic_code")
+    ?.getFilterValue() as string | undefined;
+  useEffect(() => {
+    if (
+      !isInternalLoading &&
+      internalCodeFilterValue &&
+      !internalEconomicCodeOptions.some((o) => o.id === internalCodeFilterValue)
+    ) {
+      table.getColumn("internal_economic_code")?.setFilterValue(undefined);
+    }
+  }, [
+    internalEconomicCodeOptions,
+    isInternalLoading,
+    internalCodeFilterValue,
+    table,
+  ]);
 
   return (
     <>

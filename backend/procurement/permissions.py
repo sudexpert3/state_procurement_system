@@ -32,6 +32,10 @@ CAPABILITIES = {
     # правится напрямую, без согласования — т.к. и так доступно только финансисту/админу
     # (см. UserRoleType.FINANCIER — "осуществляет корректировку лимитов... руками").
     'department_limits': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
+    # Решение пользователя (2026-11-27): правка/удаление событий «Истории реализации» пункта
+    # плана — только финансист/админ; создание (закупщик добавляет события по кнопкам) —
+    # AllowAny, как и остальной API (см. PlanItemHistoryEventViewSet.get_permissions()).
+    'plan_item_history_manage': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
 }
 
 

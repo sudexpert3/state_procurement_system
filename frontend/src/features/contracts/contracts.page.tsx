@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
+import { useSearchParams } from "react-router";
 
 import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
@@ -26,6 +27,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/shared/components/ui/drawer";
+import { useLocalStorageState } from "@/shared/lib/react/use-local-storage-state";
 import { cn } from "@/shared/lib/utils";
 
 import { createColumns } from "./columns";
@@ -38,6 +40,7 @@ import {
   type DepartmentFilterValue,
   type ExpiringWithinDaysFilterValue,
   type HasPaymentsFilterValue,
+  type YearFilterValue,
 } from "./contracts-toolbar";
 
 // Сумма под таблицей считается по ПОЛНОМУ списку, подходящему под текущие
@@ -46,22 +49,199 @@ import {
 // plans-items.page.tsx/FULL_YEAR_LIMIT).
 const FULL_LIST_LIMIT = 10000;
 
+// Фильтры страницы (кроме поиска/пагинации, которые уже синхронизированы с
+// URL через useServerSearch/useServerPagination) раньше жили только в
+// useState — при перезагрузке страницы или переходе на карточку договора и
+// обратно (без query-параметров) полностью слетали. Теперь — та же схема
+// URL→localStorage→дефолт, что уже реализована на "Реестре закупок" (см.
+// plans-items.page.tsx): URL в приоритете (переживает browser back/forward с
+// сохранённой строкой запроса), а если его нет — откат на последнее значение
+// из localStorage.
+type StoredContractsFilters = {
+  yearFilter: YearFilterValue;
+  hasPaymentsFilter: HasPaymentsFilterValue;
+  expiringFilter: ExpiringWithinDaysFilterValue;
+  departmentFilter: DepartmentFilterValue;
+  economicClassFilter: ClassFilterValue;
+  functionalClassFilter: ClassFilterValue;
+  internalEconomicClassFilter: ClassFilterValue;
+};
+
+// В отличие от остальных фильтров страницы дефолт "Года" — НЕ "all", а
+// текущий год (запрос пользователя: "селект года, по умолчанию — текущий").
+// Вычисляется функцией (а не статическим полем в объекте), чтобы не
+// "заморозить" год на момент сборки модуля, а брать его при каждом обращении
+// к дефолту (тот же приём, что и new Date().getFullYear() в
+// general-money-tab.tsx).
+const getDefaultStoredFilters = (): StoredContractsFilters => ({
+  yearFilter: new Date().getFullYear(),
+  hasPaymentsFilter: "all",
+  expiringFilter: "all",
+  departmentFilter: "all",
+  economicClassFilter: "all",
+  functionalClassFilter: "all",
+  internalEconomicClassFilter: "all",
+});
+
 const ContractsPage = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { limit, offset, pagination, onPaginationChange } =
     useServerPagination();
   const { search, debouncedSearch, setSearch } = useServerSearch();
-  const [hasPaymentsFilter, setHasPaymentsFilter] =
-    useState<HasPaymentsFilterValue>("all");
-  const [expiringFilter, setExpiringFilter] =
-    useState<ExpiringWithinDaysFilterValue>("all");
-  const [departmentFilter, setDepartmentFilter] =
-    useState<DepartmentFilterValue>("all");
-  const [economicClassFilter, setEconomicClassFilter] =
-    useState<ClassFilterValue>("all");
-  const [functionalClassFilter, setFunctionalClassFilter] =
-    useState<ClassFilterValue>("all");
-  const [internalEconomicClassFilter, setInternalEconomicClassFilter] =
-    useState<ClassFilterValue>("all");
+
+  const [storedFilters, setStoredFilters] =
+    useLocalStorageState<StoredContractsFilters>(
+      "contracts-list:filters",
+      getDefaultStoredFilters(),
+    );
+
+  const yearParam = searchParams.get("year");
+  // storedFilters.yearFilter может быть undefined у пользователей, которые
+  // уже сохранили contracts-list:filters в localStorage ДО появления этого
+  // поля — откат на текущий год, тот же приём, что у statusCategoryFilter на
+  // "Реестре закупок" (plans-items.page.tsx).
+  const yearFilter: YearFilterValue =
+    yearParam != null
+      ? Number(yearParam)
+      : (storedFilters.yearFilter ?? new Date().getFullYear());
+
+  const hasPaymentsParam = searchParams.get("has_payments");
+  const hasPaymentsFilter: HasPaymentsFilterValue =
+    (hasPaymentsParam as HasPaymentsFilterValue | null) ??
+    storedFilters.hasPaymentsFilter;
+
+  const expiringParam = searchParams.get("expiring_within_days");
+  const expiringFilter: ExpiringWithinDaysFilterValue =
+    (expiringParam as ExpiringWithinDaysFilterValue | null) ??
+    storedFilters.expiringFilter;
+
+  const departmentParam = searchParams.get("department");
+  const departmentFilter: DepartmentFilterValue =
+    departmentParam != null
+      ? Number(departmentParam)
+      : storedFilters.departmentFilter;
+
+  const economicClassParam = searchParams.get("economic_class");
+  const economicClassFilter: ClassFilterValue =
+    economicClassParam != null
+      ? Number(economicClassParam)
+      : storedFilters.economicClassFilter;
+
+  const functionalClassParam = searchParams.get("functional_class");
+  const functionalClassFilter: ClassFilterValue =
+    functionalClassParam != null
+      ? Number(functionalClassParam)
+      : storedFilters.functionalClassFilter;
+
+  const internalEconomicClassParam = searchParams.get(
+    "internal_economic_class",
+  );
+  const internalEconomicClassFilter: ClassFilterValue =
+    internalEconomicClassParam != null
+      ? Number(internalEconomicClassParam)
+      : storedFilters.internalEconomicClassFilter;
+
+  const handleYearFilterChange = (value: YearFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, yearFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("year");
+      } else {
+        params.set("year", String(value));
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleHasPaymentsFilterChange = (value: HasPaymentsFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, hasPaymentsFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("has_payments");
+      } else {
+        params.set("has_payments", value);
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleExpiringFilterChange = (value: ExpiringWithinDaysFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, expiringFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("expiring_within_days");
+      } else {
+        params.set("expiring_within_days", value);
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleDepartmentFilterChange = (value: DepartmentFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, departmentFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("department");
+      } else {
+        params.set("department", String(value));
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleEconomicClassFilterChange = (value: ClassFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, economicClassFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("economic_class");
+      } else {
+        params.set("economic_class", String(value));
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleFunctionalClassFilterChange = (value: ClassFilterValue) => {
+    setStoredFilters((prev) => ({ ...prev, functionalClassFilter: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("functional_class");
+      } else {
+        params.set("functional_class", String(value));
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleInternalEconomicClassFilterChange = (value: ClassFilterValue) => {
+    setStoredFilters((prev) => ({
+      ...prev,
+      internalEconomicClassFilter: value,
+    }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("internal_economic_class");
+      } else {
+        params.set("internal_economic_class", String(value));
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
   const [selected, setSelected] = useState<Contract | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -82,6 +262,7 @@ const ContractsPage = () => {
           limit,
           offset,
           search: debouncedSearch || undefined,
+          year: yearFilter !== "all" ? yearFilter : undefined,
           has_payments:
             hasPaymentsFilter === "all"
               ? undefined
@@ -115,6 +296,7 @@ const ContractsPage = () => {
         query: {
           limit: FULL_LIST_LIMIT,
           search: debouncedSearch || undefined,
+          year: yearFilter !== "all" ? yearFilter : undefined,
           has_payments:
             hasPaymentsFilter === "all"
               ? undefined
@@ -166,19 +348,23 @@ const ContractsPage = () => {
               <ContractsToolbar
                 search={search}
                 onSearchChange={setSearch}
+                yearFilter={yearFilter}
+                onYearFilterChange={handleYearFilterChange}
                 hasPaymentsFilter={hasPaymentsFilter}
-                onHasPaymentsFilterChange={setHasPaymentsFilter}
+                onHasPaymentsFilterChange={handleHasPaymentsFilterChange}
                 expiringFilter={expiringFilter}
-                onExpiringFilterChange={setExpiringFilter}
+                onExpiringFilterChange={handleExpiringFilterChange}
                 departmentFilter={departmentFilter}
-                onDepartmentFilterChange={setDepartmentFilter}
+                onDepartmentFilterChange={handleDepartmentFilterChange}
                 economicClassFilter={economicClassFilter}
-                onEconomicClassFilterChange={setEconomicClassFilter}
+                onEconomicClassFilterChange={handleEconomicClassFilterChange}
                 functionalClassFilter={functionalClassFilter}
-                onFunctionalClassFilterChange={setFunctionalClassFilter}
+                onFunctionalClassFilterChange={
+                  handleFunctionalClassFilterChange
+                }
                 internalEconomicClassFilter={internalEconomicClassFilter}
                 onInternalEconomicClassFilterChange={
-                  setInternalEconomicClassFilter
+                  handleInternalEconomicClassFilterChange
                 }
               />
             </div>
@@ -198,6 +384,10 @@ const ContractsPage = () => {
                   <ContractsMoneySummary
                     items={fullFilteredData?.results}
                     isLoading={isSumLoading}
+                    yearFilter={yearFilter}
+                    economicClassFilter={economicClassFilter}
+                    functionalClassFilter={functionalClassFilter}
+                    internalEconomicClassFilter={internalEconomicClassFilter}
                   />
                 }
               />

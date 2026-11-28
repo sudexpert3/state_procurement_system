@@ -16,7 +16,13 @@ export const PaymentsMoneySummary = ({ items, isLoading }: Props) => {
     return <span className="text-muted-foreground">Сумма: считается…</span>;
   }
 
-  const total = items.reduce((sum, item) => sum + Number(item.amount ?? 0), 0);
+  // Возврат (восстановление кассового расхода) должен вычитаться, а не
+  // складываться — та же нетто-логика ("уплачено минус возвращено"), что в
+  // _paid_actual() на бэкенде (см. CurrentStatus.md, запись 2026-11-27).
+  const total = items.reduce((sum, item) => {
+    const amount = Number(item.amount ?? 0);
+    return sum + (item.kind_detail?.is_refund ? -amount : amount);
+  }, 0);
 
   return (
     <span className="text-muted-foreground">Сумма: {formatByn(total)}</span>

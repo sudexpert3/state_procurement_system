@@ -14,7 +14,6 @@ import {
   Card,
   CardAction,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/shared/components/ui/card";
@@ -60,6 +59,8 @@ const DepartmentLimitsPage = () => {
         economicClassId: null,
         departmentId: null,
         internalEconomicClassId: null,
+        elementCode: null,
+        categoryId: null,
         status: "ACTIVE",
       },
     );
@@ -71,6 +72,8 @@ const DepartmentLimitsPage = () => {
   const internalEconomicClassParam = searchParams.get(
     "internal_economic_class",
   );
+  const elementParam = searchParams.get("element");
+  const categoryParam = searchParams.get("category");
   const statusParam = searchParams.get("status");
 
   const filters: DepartmentLimitsFiltersValue = {
@@ -91,6 +94,11 @@ const DepartmentLimitsPage = () => {
       internalEconomicClassParam != null
         ? Number(internalEconomicClassParam)
         : storedFilters.internalEconomicClassId,
+    elementCode: elementParam ?? storedFilters.elementCode ?? null,
+    categoryId:
+      categoryParam != null
+        ? Number(categoryParam)
+        : (storedFilters.categoryId ?? null),
     status: (statusParam as StatusFilterValue | null) ?? storedFilters.status,
   };
 
@@ -98,7 +106,7 @@ const DepartmentLimitsPage = () => {
     setStoredFilters(next);
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
-      const setOrDelete = (key: string, id: number | null) => {
+      const setOrDelete = (key: string, id: number | string | null) => {
         if (id != null) params.set(key, String(id));
         else params.delete(key);
       };
@@ -108,6 +116,8 @@ const DepartmentLimitsPage = () => {
       setOrDelete("economic_class", next.economicClassId);
       setOrDelete("department", next.departmentId);
       setOrDelete("internal_economic_class", next.internalEconomicClassId);
+      setOrDelete("element", next.elementCode);
+      setOrDelete("category", next.categoryId);
       params.set("status", next.status);
       // Фильтр мог сильно сократить список — без сброса легко оказаться на
       // несуществующей странице (пустой список вместо первых результатов).
@@ -123,6 +133,8 @@ const DepartmentLimitsPage = () => {
     economic_class: filters.economicClassId ?? undefined,
     department: filters.departmentId ?? undefined,
     internal_economic_class: filters.internalEconomicClassId ?? undefined,
+    element: filters.elementCode ?? undefined,
+    category: filters.categoryId ?? undefined,
   };
 
   const { data, isLoading } = useDepartmentLimits(apiFilters, {
@@ -169,10 +181,6 @@ const DepartmentLimitsPage = () => {
     <Card className="max-w-full flex-1 gap-2 bg-transparent ring-0">
       <CardHeader>
         <CardTitle>Распределение лимитов</CardTitle>
-        <CardDescription>
-          Доведённые Казначейством лимиты по подстатьям и держателям — действуют
-          сразу после активации, без согласования
-        </CardDescription>
         <CardAction>
           <Button onClick={handleAdd}>
             <PlusIcon size={16} />

@@ -95,12 +95,16 @@ const baseNavMain = [
         url: ROUTES.UNITS_OF_MEASUREMENT,
       },
       {
-        title: "Главки",
+        title: "Подразделения",
         url: ROUTES.DEPARTMENTS,
       },
       {
         title: "Внутренние коды ЭКР",
         url: ROUTES.INTERNAL_ECONOMIC_CODE,
+      },
+      {
+        title: "Кастомные категории",
+        url: ROUTES.CUSTOM_CATEGORIES,
       },
       {
         title: "Виды платежей",

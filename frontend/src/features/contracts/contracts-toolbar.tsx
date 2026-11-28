@@ -1,6 +1,6 @@
 import type { Department } from "@/shared/api/schema";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { SearchIcon } from "lucide-react";
 
@@ -26,17 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
-
-// Узел дерева /api/departments/ — sub_departments в OpenAPI-схеме типизирован
-// как string (известный баг бэка, см. CurrentStatus.md), реально всегда
-// массив узлов (тот же приём, что в plan-items/list/registry-filters.tsx).
-const flattenDepartments = (nodes: Department[]): Department[] =>
-  nodes.flatMap((node) => [
-    node,
-    ...flattenDepartments(
-      (node.sub_departments as unknown as Department[] | undefined) ?? [],
-    ),
-  ]);
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 
 export type DepartmentFilterValue = "all" | number;
 
@@ -77,6 +67,15 @@ const flattenLeaves = (nodes: InternalEconomicNode[]): CodeOption[] => {
 
 /** Фильтр по ID (`?economic_class=`/`?functional_class=`/`?internal_economic_class=`), "all" — без фильтра. */
 export type ClassFilterValue = "all" | number;
+
+/**
+ * Фильтр по году позиции спецификации договора (`?year=`, `ContractItem.year`).
+ * В отличие от остальных фильтров тулбара дефолт — НЕ "all", а текущий год
+ * (см. CurrentStatus.md, запрос пользователя "селект года, по умолчанию —
+ * текущий") — страница по умолчанию показывает договоры текущего года, а не
+ * весь реестр за все годы.
+ */
+export type YearFilterValue = "all" | number;
 
 // Одиночный комбобокс по ID статьи/параграфа/внутреннего кода ЭКР (через
 // спецификацию договора) — те же источники данных, что на «Реестре закупок»
@@ -148,6 +147,8 @@ export type ExpiringWithinDaysFilterValue =
 type Props = {
   search: string;
   onSearchChange: (value: string) => void;
+  yearFilter: YearFilterValue;
+  onYearFilterChange: (value: YearFilterValue) => void;
   hasPaymentsFilter: HasPaymentsFilterValue;
   onHasPaymentsFilterChange: (value: HasPaymentsFilterValue) => void;
   expiringFilter: ExpiringWithinDaysFilterValue;
@@ -165,6 +166,8 @@ type Props = {
 export const ContractsToolbar = ({
   search,
   onSearchChange,
+  yearFilter,
+  onYearFilterChange,
   hasPaymentsFilter,
   onHasPaymentsFilterChange,
   expiringFilter,
@@ -182,16 +185,48 @@ export const ContractsToolbar = ({
     rqClient.useQuery("get", "/api/departments/", {
       params: { query: { is_active: true } },
     });
+  // Диапазон годов для селекта "Год" — те же годовые планы, что и на "Реестре
+  // закупок" (plans-items.page.tsx), а не произвольно захардкоженный список.
+  const { data: purchases } = rqClient.useQuery("get", "/api/purchases/", {});
+  const years = useMemo(
+    () =>
+      [
+        ...new Set(
+          (purchases ?? [])
+            .map((p) => p.year)
+            .filter((year): year is number => year != null),
+        ),
+      ].sort((a, b) => b - a),
+    [purchases],
+  );
   const { data: functionalCodes, isLoading: isFunctionalLoading } =
     rqClient.useQuery("get", "/api/functional_code/", {});
   const { data: economicCodes, isLoading: isEconomicLoading } =
     rqClient.useQuery("get", "/api/economic_code/", {});
+  // Сужение селекта "Внутренний код ЭКР" по выбранной статье (запрос
+  // пользователя, 2026-11-27, п.6) — при `?economic_class=<id>` бэкенд
+  // отдаёт ПЛОСКИЙ список кодов, хоть раз встречавшихся с этой статьёй в
+  // BudgetCosts, а не дерево — `is_active: undefined` нужен, чтобы TS не
+  // включил weak-type detection на объекте без ни одного легитимного по
+  // OpenAPI-схеме ключа (параметр `economic_class` там необъявленный).
+  const internalCodesQueryParams =
+    economicClassFilter !== "all"
+      ? { is_active: undefined, economic_class: economicClassFilter }
+      : {};
   const { data: internalCodes, isLoading: isInternalLoading } =
-    rqClient.useQuery("get", "/api/internal_economic_code/", {});
+    rqClient.useQuery("get", "/api/internal_economic_code/", {
+      params: { query: internalCodesQueryParams },
+    });
 
+  // Подразделения — списком по алфавиту (запрос пользователя, 2026-11-27,
+  // п.7), а не в порядке ответа API.
   const departments = useMemo(
     () =>
-      flattenDepartments((departmentsTree ?? []) as unknown as Department[]),
+      [
+        ...flattenDepartments(
+          (departmentsTree ?? []) as unknown as Department[],
+        ),
+      ].sort((a, b) => a.short_name.localeCompare(b.short_name, "ru")),
     [departmentsTree],
   );
 
@@ -215,15 +250,43 @@ export const ContractsToolbar = ({
     [economicCodes],
   );
 
-  const internalEconomicCodeOptions = useMemo(
-    () =>
-      sortOptions(
-        flattenLeaves(
-          (internalCodes ?? []) as unknown as InternalEconomicNode[],
-        ),
-      ),
-    [internalCodes],
-  );
+  const internalEconomicCodeOptions = useMemo(() => {
+    if (economicClassFilter !== "all") {
+      // Уже плоский список (см. internalCodesQueryParams выше) — без
+      // sub_codes, flattenLeaves() тут не нужен (и сломался бы).
+      return sortOptions(
+        (
+          (internalCodes ?? []) as unknown as {
+            id: number;
+            code: string;
+            name: string;
+          }[]
+        ).map((c) => ({ id: c.id, label: `${c.code} — ${c.name}` })),
+      );
+    }
+    return sortOptions(
+      flattenLeaves((internalCodes ?? []) as unknown as InternalEconomicNode[]),
+    );
+  }, [internalCodes, economicClassFilter]);
+
+  // Если сменили статью и ранее выбранный внутренний код выпал из нового
+  // (суженного) списка — сбрасываем его, а не оставляем "невидимое" значение.
+  useEffect(() => {
+    if (
+      !isInternalLoading &&
+      internalEconomicClassFilter !== "all" &&
+      !internalEconomicCodeOptions.some(
+        (o) => o.id === internalEconomicClassFilter,
+      )
+    ) {
+      onInternalEconomicClassFilterChange("all");
+    }
+  }, [
+    internalEconomicCodeOptions,
+    isInternalLoading,
+    internalEconomicClassFilter,
+    onInternalEconomicClassFilterChange,
+  ]);
 
   return (
     <div className="flex items-center gap-2">
@@ -237,6 +300,23 @@ export const ContractsToolbar = ({
           placeholder="Поиск по номеру, поставщику, наименованию..."
         />
       </InputGroup>
+      <Select
+        value={String(yearFilter)}
+        onValueChange={(v) => onYearFilterChange(v === "all" ? v : Number(v))}>
+        <SelectTrigger className="w-32 bg-white">
+          <SelectValue placeholder="Год..." />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          <SelectGroup>
+            <SelectItem value="all">Все годы</SelectItem>
+            {years.map((year) => (
+              <SelectItem key={year} value={String(year)}>
+                {year}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
       <Select
         value={hasPaymentsFilter}
         onValueChange={(v) =>

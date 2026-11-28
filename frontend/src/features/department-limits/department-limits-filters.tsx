@@ -4,7 +4,7 @@ import type {
   InternalEconomicCode,
 } from "@/shared/api/schema";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { rqClient } from "@/shared/api/instance";
 import {
@@ -24,8 +24,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
-
-import { flattenDepartments, flattenInternalCodeLeaves } from "./flatten-tree";
+import {
+  flattenDepartments,
+  flattenInternalCodeLeaves,
+} from "@/shared/lib/helpers/flatten-tree";
 
 export type StatusFilterValue = "all" | DepartmentArticleLimitStatus;
 
@@ -36,6 +38,19 @@ const STATUS_FILTER_OPTIONS: { value: StatusFilterValue; label: string }[] = [
   { value: "DRAFT", label: "Черновик" },
 ];
 
+// Узел дерева /api/internal_economic_code/, у которого код — ровно 7 знаков
+// (группа-"элемент" в иерархии InternalEconomicClassifier, например
+// "1101008") — родитель 10-значных листовых кодов. В отличие от
+// flattenInternalCodeLeaves() нужны именно ПРОМЕЖУТОЧНЫЕ узлы этого уровня,
+// не листья — специфично для этого фильтра, в shared не выносил.
+const flattenElementNodes = (
+  nodes: InternalEconomicCode[],
+): InternalEconomicCode[] =>
+  nodes.flatMap((node) => [
+    ...(node.code.length === 7 ? [node] : []),
+    ...flattenElementNodes(node.sub_codes),
+  ]);
+
 // Только id (не целые объекты) — переживает сериализацию в URL/localStorage
 // при персисте фильтров (см. department-limits.page.tsx), полные объекты для
 // отображения в Combobox резолвятся здесь же из уже загруженных справочников.
@@ -45,6 +60,13 @@ export type DepartmentLimitsFiltersValue = {
   economicClassId: number | null;
   departmentId: number | null;
   internalEconomicClassId: number | null;
+  // "Элемент" (запрос пользователя, 2026-11-27, п.5) — 7-значный код-группа,
+  // фильтруется на бэке по префиксу (`?element=<код>`), поэтому значение —
+  // сам код-строка, а не числовой id (у группы нет собственного FK-фильтра).
+  elementCode: string | null;
+  // Кастомная категория внутренних кодов (п.8) — реальная модель
+  // `CustomCategory` с числовым id (`?category=<id>`).
+  categoryId: number | null;
   status: StatusFilterValue;
 };
 
@@ -67,27 +89,67 @@ export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
   const departmentsQuery = rqClient.useQuery("get", "/api/departments/", {
     params: { query: { is_active: true } },
   });
-  const internalCodeQuery = rqClient.useQuery(
+  // Полное дерево — источник и для "Элемента" (7-значные промежуточные
+  // узлы, нужны независимо от выбранной статьи), и для листьев внутреннего
+  // кода, когда статья НЕ выбрана.
+  const internalCodeTreeQuery = rqClient.useQuery(
     "get",
     "/api/internal_economic_code/",
     {},
   );
+  // Суженный ПЛОСКИЙ список (только коды, хоть раз встречавшиеся с этой
+  // статьёй в BudgetCosts) — запрос пользователя, 2026-11-27, п.6. Отдельный
+  // запрос, а не переиспользование дерева выше: при ?economic_class=<id>
+  // бэкенд форсирует плоский сериализатор без sub_codes.
+  // `economic_class` — ручной/необъявленный параметр (см. тот же приём в
+  // department-limit-form.tsx) — `is_active: undefined` нужен, чтобы TS не
+  // включил weak-type detection ("no properties in common") на объекте без
+  // ни одного легитимного по схеме ключа.
+  const internalCodeNarrowedQueryParams = {
+    is_active: undefined,
+    economic_class: value.economicClassId ?? 0,
+  };
+  const internalCodeNarrowedQuery = rqClient.useQuery(
+    "get",
+    "/api/internal_economic_code/",
+    { params: { query: internalCodeNarrowedQueryParams } },
+    { enabled: value.economicClassId != null },
+  );
+  const categoriesQuery = rqClient.useQuery("get", "/api/custom_categories/", {
+    params: { query: { is_active: true } },
+  });
 
   const departments = useMemo(
     () =>
-      flattenDepartments(
-        // TODO: убрать приведение после исправления sub_departments в OpenAPI.
-        (departmentsQuery.data ?? []) as unknown as Department[],
-      ),
+      [
+        ...flattenDepartments(
+          // TODO: убрать приведение после исправления sub_departments в OpenAPI.
+          (departmentsQuery.data ?? []) as unknown as Department[],
+        ),
+      ].sort((a, b) => a.short_name.localeCompare(b.short_name, "ru")),
     [departmentsQuery.data],
   );
-  const internalCodeLeaves = useMemo(
+  const internalCodeLeaves = useMemo(() => {
+    if (value.economicClassId != null) {
+      return (internalCodeNarrowedQuery.data ??
+        []) as unknown as InternalEconomicCode[];
+    }
+    return flattenInternalCodeLeaves(
+      // TODO: убрать приведение после исправления sub_codes в OpenAPI.
+      (internalCodeTreeQuery.data ?? []) as unknown as InternalEconomicCode[],
+    );
+  }, [
+    internalCodeTreeQuery.data,
+    internalCodeNarrowedQuery.data,
+    value.economicClassId,
+  ]);
+  const elementOptions = useMemo(
     () =>
-      flattenInternalCodeLeaves(
+      flattenElementNodes(
         // TODO: убрать приведение после исправления sub_codes в OpenAPI.
-        (internalCodeQuery.data ?? []) as unknown as InternalEconomicCode[],
-      ),
-    [internalCodeQuery.data],
+        (internalCodeTreeQuery.data ?? []) as unknown as InternalEconomicCode[],
+      ).sort((a, b) => a.code.localeCompare(b.code)),
+    [internalCodeTreeQuery.data],
   );
 
   const functionalClass =
@@ -103,9 +165,28 @@ export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
   const internalEconomicClass =
     internalCodeLeaves.find((c) => c.id === value.internalEconomicClassId) ??
     null;
+  const element =
+    elementOptions.find((c) => c.code === value.elementCode) ?? null;
+  const category =
+    (categoriesQuery.data ?? []).find((c) => c.id === value.categoryId) ?? null;
 
   const patch = (next: Partial<DepartmentLimitsFiltersValue>) =>
     onChange({ ...value, ...next });
+
+  // Если сменили статью и ранее выбранный внутренний код выпал из нового
+  // (суженного) списка — сбрасываем его, а не оставляем "невидимое" значение
+  // в фильтре (тот же приём, что в department-limit-form.tsx).
+  const narrowedLoaded =
+    value.economicClassId == null || !internalCodeNarrowedQuery.isLoading;
+  useEffect(() => {
+    if (
+      narrowedLoaded &&
+      value.internalEconomicClassId != null &&
+      !internalCodeLeaves.some((c) => c.id === value.internalEconomicClassId)
+    ) {
+      onChange({ ...value, internalEconomicClassId: null });
+    }
+  }, [internalCodeLeaves, narrowedLoaded, value, onChange]);
 
   return (
     <div className="flex flex-col gap-2" ref={portalContainerRef}>
@@ -199,7 +280,7 @@ export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
           <ComboboxInput
             placeholder="Внутренний код ЭКР: все..."
             showClear
-            className="w-[60rem] bg-white"
+            className="w-[70rem] bg-white"
           />
           <ComboboxContent portalContainer={portalContainerRef}>
             <ComboboxEmpty>Не найдено</ComboboxEmpty>
@@ -212,7 +293,9 @@ export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
             </ComboboxList>
           </ComboboxContent>
         </Combobox>
+      </div>
 
+      <div className="flex flex-wrap items-center gap-4">
         <Select
           value={value.status}
           onValueChange={(v) => patch({ status: v as StatusFilterValue })}>
@@ -229,6 +312,53 @@ export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
             </SelectGroup>
           </SelectContent>
         </Select>
+
+        <Combobox
+          items={elementOptions}
+          value={element}
+          onValueChange={(v) => patch({ elementCode: v?.code ?? null })}
+          itemToStringLabel={(c) => (c ? `${c.code} ${c.name}` : "")}
+          itemToStringValue={(c) => (c ? String(c.id) : "")}>
+          <ComboboxInput
+            placeholder="Элемент: все..."
+            showClear
+            className="w-[58rem] bg-white"
+          />
+          <ComboboxContent portalContainer={portalContainerRef}>
+            <ComboboxEmpty>Не найдено</ComboboxEmpty>
+            <ComboboxList>
+              {(c) => (
+                <ComboboxItem key={c.id} value={c}>
+                  {c.code} — {c.name}
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+
+        <Combobox
+          items={categoriesQuery.data ?? []}
+          value={category}
+          onValueChange={(v) => patch({ categoryId: v?.id ?? null })}
+          itemToStringLabel={(c) => c?.name ?? ""}
+          itemToStringValue={(c) => (c ? String(c.id) : "")}>
+          <ComboboxInput
+            placeholder="Категория: все..."
+            showClear
+            disabled={categoriesQuery.isLoading}
+            className="w-56 bg-white"
+          />
+          <ComboboxContent portalContainer={portalContainerRef}>
+            <ComboboxEmpty>Не найдено</ComboboxEmpty>
+            <ComboboxList>
+              {(c) => (
+                <ComboboxItem key={c.id} value={c}>
+                  {c.name}
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
       </div>
     </div>
   );

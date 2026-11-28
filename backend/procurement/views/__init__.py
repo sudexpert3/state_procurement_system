@@ -27,6 +27,8 @@ from .contractQuarterlyFinance import ContractQuarterlyFinanceViewSet
 from .plan_sync import GosZakupkiPushPlanItemsAPIView, GosZakupkiDeletePlanItemsAPIView
 from .changeRequest import ChangeRequestViewSet
 from .departmentArticleLimit import DepartmentArticleLimitViewSet
+from .customCategory import CustomCategoryViewSet
+from .planItemHistoryEvent import PlanItemHistoryEventViewSet, PlanItemHistoryEventTypeViewSet
 from .budgetQuarterlyLimit import BudgetQuarterlyLimitViewSet
 from .budgetExecutionReport import BudgetExecutionReportAPIView
 from .generalMoneyReport import GeneralMoneyReportAPIView
@@ -67,6 +69,9 @@ __all__ = [
 
     'ChangeRequestViewSet',
     'DepartmentArticleLimitViewSet',
+    'CustomCategoryViewSet',
+    'PlanItemHistoryEventViewSet',
+    'PlanItemHistoryEventTypeViewSet',
     'BudgetQuarterlyLimitViewSet',
     'BudgetExecutionReportAPIView',
     'GeneralMoneyReportAPIView',
