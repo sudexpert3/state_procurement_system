@@ -132,6 +132,7 @@ const PlansItemsPage = () => {
   // "active" — дефолт и на бэкенде (без параметра в запросе), и здесь, в т.ч.
   // как откат для уже существующих значений в localStorage, сохранённых до
   // появления этого фильтра (где ключа statusCategoryFilter ещё не было).
+  const hasContracts = searchParams.get("has_contracts") ?? "all";
   const statusCategoryParam = searchParams.get("status_category");
   const statusCategoryFilter: StatusCategoryFilterValue =
     (statusCategoryParam as StatusCategoryFilterValue | null) ??
@@ -310,6 +311,7 @@ const PlansItemsPage = () => {
           buyer_unset: buyerFilter === "unset" || undefined,
           buyer: typeof buyerFilter === "number" ? buyerFilter : undefined,
           department: departmentFilter !== "all" ? departmentFilter : undefined,
+          has_contracts: hasContracts === "all" ? undefined : hasContracts,
           status_category:
             statusCategoryFilter !== "active"
               ? statusCategoryFilter
@@ -346,6 +348,7 @@ const PlansItemsPage = () => {
           buyer_unset: buyerFilter === "unset" || undefined,
           buyer: typeof buyerFilter === "number" ? buyerFilter : undefined,
           department: departmentFilter !== "all" ? departmentFilter : undefined,
+          has_contracts: hasContracts === "all" ? undefined : hasContracts,
           status_category:
             statusCategoryFilter !== "active"
               ? statusCategoryFilter
@@ -417,6 +420,16 @@ const PlansItemsPage = () => {
                 onBuyerFilterChange={handleBuyerFilterChange}
                 departmentFilter={departmentFilter}
                 onDepartmentFilterChange={handleDepartmentFilterChange}
+                hasContracts={hasContracts}
+                onHasContractsChange={(value) =>
+                  setSearchParams((previous) => {
+                    const params = new URLSearchParams(previous);
+                    params.delete("page");
+                    if (value === "all") params.delete("has_contracts");
+                    else params.set("has_contracts", value);
+                    return params;
+                  })
+                }
                 statusCategoryFilter={statusCategoryFilter}
                 onStatusCategoryFilterChange={handleStatusCategoryFilterChange}
                 planSharesUnsetFilter={planSharesUnsetFilter}

@@ -70,6 +70,7 @@ type DataTableProps<TData> = {
   /** Серверный поиск/фильтрация: строки уже отфильтрованы бэкендом, повторно не фильтровать */
   manualFiltering?: boolean;
   cellClassName?: string;
+  fixedLayout?: boolean;
   /** Доп. классы на ячейки шапки — например, перенос длинных заголовков в 2-4 строки
    *  (whitespace-normal), чтобы ширину колонки диктовали данные, а не заголовок */
   headerClassName?: string;
@@ -142,6 +143,7 @@ export const DataTable = <TData,>({
   const table = useReactTable({
     data: props.data,
     columns: props.columns,
+    ...(props.fixedLayout && { defaultColumn: { size: undefined } }),
     onSortingChange: setSorting,
     onColumnFiltersChange: (updater) => {
       const next =
@@ -236,7 +238,11 @@ export const DataTable = <TData,>({
             ? "min-h-0 flex-1 overflow-auto rounded-md border bg-white"
             : "max-h-[85vh] overflow-auto rounded-md border bg-white"
         }>
-        <table className="w-full caption-bottom text-sm">
+        <table
+          className={cn(
+            "w-full caption-bottom text-sm",
+            props.fixedLayout && "table-fixed",
+          )}>
           <TableHeader className="sticky top-0 z-10 bg-white">
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>

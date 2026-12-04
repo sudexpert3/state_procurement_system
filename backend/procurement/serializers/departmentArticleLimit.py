@@ -83,7 +83,10 @@ class DepartmentArticleLimitSerializer(serializers.ModelSerializer):
 
     def get_plan_amount(self, obj):
         plan_map = self.context.get('plan_amount_map')
-        key = (obj.internal_economic_class_id, obj.department_id, obj.year)
+        key = (
+            obj.internal_economic_class_id, obj.department_id, obj.year,
+            obj.functional_class_id, obj.economic_class_id,
+        )
         if plan_map is not None:
             return plan_map.get(key, 0)
         return dl_service.compute_reserved_by_plan_share(*key)

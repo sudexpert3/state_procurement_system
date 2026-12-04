@@ -129,6 +129,10 @@ export const router = createBrowserRouter([
                 lazy: reports.generalMoney,
               },
               {
+                path: ROUTES.REPORTS_ARTICLE_DETAIL,
+                lazy: reports.articleDetail,
+              },
+              {
                 path: ROUTES.REPORTS_BUDGET_EXECUTION,
                 lazy: reports.budgetExecution,
               },

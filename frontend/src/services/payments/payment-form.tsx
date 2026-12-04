@@ -637,8 +637,8 @@ export const PaymentForm = ({
             control={control}
             render={({ field }) => (
               <Field>
-                <FieldLabel>Примечание</FieldLabel>
-                <Textarea {...field} />
+                <FieldLabel htmlFor="payment-notice">Примечание</FieldLabel>
+                <Textarea id="payment-notice" {...field} />
               </Field>
             )}
           />

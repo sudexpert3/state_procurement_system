@@ -1888,6 +1888,7 @@ class DepartmentLimitAvailabilityTestCase(TestCase):
         budget_cost = BudgetCosts.objects.create(
             plan_item=plan_item, status=PlanItemStatus.ACTIVE, purchases_items_id=1,
             cost=Decimal('40000.00'), year=2026, internal_economic_class=self.iec,
+            functional_class=func, economic_class=econ,
         )
         PlanShare.objects.create(
             status=PlanItemStatus.ACTIVE, budget_cost=budget_cost, department=self.department,
@@ -1896,6 +1897,19 @@ class DepartmentLimitAvailabilityTestCase(TestCase):
 
         available = department_limits_service.compute_available_department_limit(department_limit)
         self.assertEqual(available, Decimal('60000.00'))
+
+        other = FunctionalCode.objects.create(code_api='03 12 00 043', description='Other')
+        DepartmentArticleLimit.objects.create(
+            functional_class=other, economic_class=econ, internal_economic_class=self.iec,
+            department=self.department, year=2026, amount=Decimal('100000.00'),
+        )
+        response = self.client.get('/api/department_article_limits/', {'year': 2026})
+        self.assertEqual(response.status_code, 200)
+        amounts = {
+            row['functional_class']: Decimal(str(row['plan_amount']))
+            for row in response.json()['results']
+        }
+        self.assertEqual(amounts, {func.pk: Decimal('40000'), other.pk: Decimal('0')})
 
 
 class GeneralMoneyReportTestCase(TestCase):
@@ -1981,6 +1995,23 @@ class GeneralMoneyReportTestCase(TestCase):
             amount=Decimal('20000.00'), kind=kind, internal_economic_class=self.iec,
             payment_year=2026, contract=contract2, program_class=None,
         )
+
+    def test_article_detail_reconciles_every_money_column(self):
+        from procurement.services.general_money_report import (
+            compute_article_detail,
+            compute_general_money_report,
+        )
+
+        InternalEconomicClassifier.objects.create(code='1100300', name='Element')
+        total, = compute_general_money_report(2026)
+        detail = compute_article_detail(2026, self.econ.pk, self.func.pk)
+        self.assertEqual(detail['total'], total)
+        rows = {row['element_code']: row for row in detail['rows']}
+        self.assertEqual(rows['1100300']['allocated_limit'], Decimal('250000'))
+        self.assertEqual(rows[None]['planned_annual'], Decimal('500000'))
+        for key, value in total.items():
+            if isinstance(value, Decimal):
+                self.assertEqual(sum(row[key] for row in rows.values()), value, key)
 
     @staticmethod
     def _purchases_2026():
@@ -2814,6 +2845,48 @@ class PlanItemContractsCountTestCase(TestCase):
         item = self._get_item()
         self.assertFalse(item['contracts'])
         self.assertEqual(item['contracts_count'], 0)
+
+    def test_direct_contract_without_date_is_in_both_registries(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+
+        plan = PlanItem.objects.create(
+            plan_purchase=self.purchases, num='2027-CC-DIRECT', is_public=True,
+        )
+        user = get_user_model().objects.create_user(username='contract-intake-financier')
+        user.profile.role = UserRoleType.FINANCIER
+        user.profile.save()
+        client = APIClient()
+        client.force_authenticate(user=user)
+        created = client.post('/api/contracts/', {
+            'number': 'CC-DIRECT', 'supplier': self.supplier.pk, 'total_cost': '500.00',
+            'planned_delivery_date': '2027-12-31', 'plan_item': plan.pk,
+        }, format='json')
+        self.assertEqual(created.status_code, 201, created.data)
+        contract_id = created.data['id']
+
+        for value, expected in [('true', [plan.pk]), ('false', [self.plan_item.pk])]:
+            response = self.client.get('/api/plan_items/', {
+                'purchase': self.purchases.pk, 'has_contracts': value,
+            })
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual([row['id'] for row in response.json()['results']], expected)
+
+        for filters in [{'plan_item': plan.pk}, {'year': 2027}]:
+            response = self.client.get('/api/contracts/', filters)
+            self.assertEqual(response.status_code, 200)
+            row, = response.json()['results']
+            self.assertEqual(row['id'], contract_id)
+            self.assertIsNone(row['contract_date'])
+            self.assertIsNotNone(row['received_date'])
+
+        registered = client.patch(
+            f'/api/contracts/{contract_id}/', {'contract_date': '2027-02-01'},
+            format='json',
+        )
+        self.assertEqual(registered.status_code, 200, registered.data)
+        self.assertEqual(registered.data['contract_date'], '2027-02-01')
+        self.assertFalse(registered.data['is_registered_in_treasury'])
 
     def test_two_contract_items_on_same_contract_counts_once(self):
         contract = Contract.objects.create(

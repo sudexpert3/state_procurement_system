@@ -87,7 +87,7 @@ export const ContractDetailBody = ({ contract }: Props) => {
         <span>
           Дата заключения:{" "}
           <span className="font-bold">
-            {formatDate(contract.contract_date)}
+            {formatDate(contract.contract_date ?? undefined)}
           </span>
         </span>
         <span>
@@ -102,6 +102,10 @@ export const ContractDetailBody = ({ contract }: Props) => {
       </div>
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-3">
+        <DetailField
+          label="Дата поступления в ООБФиЦ"
+          value={formatDate(contract.received_date)}
+        />
         <DetailField
           label="Плановая дата исполнения"
           value={formatDate(contract.planned_delivery_date)}
@@ -120,7 +124,7 @@ export const ContractDetailBody = ({ contract }: Props) => {
           value={contract.construction_type}
         />
         <DetailField
-          label="Пункт перечня плана основных средств"
+          label="Пункт перечня основных средств"
           value={contract.fixed_assets_plan_item}
         />
         <DetailField
@@ -144,7 +148,7 @@ export const ContractDetailBody = ({ contract }: Props) => {
           <Table className="text-base">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-48 whitespace-normal">
+                <TableHead className="w-full whitespace-normal">
                   Наименование
                 </TableHead>
                 <TableHead>Экономический код</TableHead>
@@ -158,7 +162,7 @@ export const ContractDetailBody = ({ contract }: Props) => {
             <TableBody>
               {contract.items.map((line) => (
                 <TableRow key={line.id}>
-                  <TableCell className="w-48 max-w-48 break-words whitespace-normal">
+                  <TableCell className="w-full min-w-64 break-words whitespace-normal">
                     {line.title ?? "—"}
                   </TableCell>
                   <TableCell>

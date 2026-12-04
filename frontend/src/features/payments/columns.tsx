@@ -7,11 +7,6 @@ import { DataTableCell } from "@/shared/components/data-table/data-table-cell";
 import { DeleteButton } from "@/shared/components/delete-button";
 import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/shared/components/ui/tooltip";
 import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 
@@ -22,13 +17,13 @@ export const createColumns = (
 ): ColumnDef<TreasuryPayment>[] => [
   {
     id: "actions",
-    size: 50,
+    size: 76,
     // Строка целиком кликабельна (открывает тот же Drawer с полной
     // информацией, см. payments.page.tsx `getRow`) — stopPropagation здесь
     // не даёт клику по кнопкам "провалиться" в обработчик строки и, для
     // корзины, случайно открыть Drawer вместо диалога подтверждения удаления.
     cell: ({ row }) => (
-      <DataTableCell onClick={(e) => e.stopPropagation()}>
+      <DataTableCell className="flex" onClick={(e) => e.stopPropagation()}>
         <Button
           variant="ghost"
           size="icon"
@@ -47,6 +42,7 @@ export const createColumns = (
   {
     accessorKey: "payment_date",
     header: "Дата",
+    size: 88,
     cell: ({ getValue }) => (
       <DataTableCell>
         {formatDate(getValue<string | undefined>())}
@@ -54,14 +50,28 @@ export const createColumns = (
     ),
   },
   {
+    accessorKey: "notice",
+    header: "Примечание",
+    cell: ({ getValue }) => (
+      <DataTableCell className="whitespace-pre-wrap">
+        {getValue<string | null>() || "—"}
+      </DataTableCell>
+    ),
+  },
+  {
     id: "type",
     header: "Тип",
+    size: 148,
     cell: ({ row }) => (
       <DataTableCell>
         {row.original.contract ? (
           <Badge variant="secondary">По договору</Badge>
         ) : (
-          <Badge variant="outline">Свободный платёж</Badge>
+          <Badge
+            variant="outline"
+            className="h-auto min-h-5 max-w-full text-center whitespace-normal">
+            Свободный платёж
+          </Badge>
         )}
       </DataTableCell>
     ),
@@ -69,6 +79,7 @@ export const createColumns = (
   {
     id: "departments",
     header: "Подразделения",
+    size: 124,
     cell: ({ row }) => (
       <DataTableCell>
         {row.original.departments_detail.map((d) => d.short_name).join(", ") ||
@@ -79,17 +90,21 @@ export const createColumns = (
   {
     accessorKey: "amount",
     header: "Сумма",
+    size: 136,
     cell: ({ getValue }) => (
-      <DataTableCell>{formatByn(getValue<string>())}</DataTableCell>
+      <DataTableCell className="text-right whitespace-nowrap tabular-nums">
+        {formatByn(getValue<string>())}
+      </DataTableCell>
     ),
   },
   {
     id: "kind",
     header: "Вид платежа",
+    size: 235.2,
     cell: ({ row }) => {
       const kind = row.original.kind_detail;
       return (
-        <DataTableCell className="flex items-center gap-1">
+        <DataTableCell className="flex flex-col items-start gap-1">
           {kind?.name ?? "—"}
           {kind?.is_refund && (
             <Badge variant="destructive" className="text-xs">
@@ -97,24 +112,6 @@ export const createColumns = (
             </Badge>
           )}
         </DataTableCell>
-      );
-    },
-  },
-  {
-    accessorKey: "notice",
-    header: "Примечание",
-    cell: ({ getValue }) => {
-      const notice = getValue<string | null>();
-      if (!notice) return <DataTableCell>—</DataTableCell>;
-      return (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <DataTableCell className="max-w-xs cursor-default truncate">
-              {notice}
-            </DataTableCell>
-          </TooltipTrigger>
-          <TooltipContent className="max-w-sm">{notice}</TooltipContent>
-        </Tooltip>
       );
     },
   },

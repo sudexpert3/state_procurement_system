@@ -5,7 +5,7 @@ from rest_framework import viewsets, filters
 from rest_framework.permissions import AllowAny
 
 from core.choices import PlanItemStatus
-from procurement.models import Purchases, PlanItem, PlanItemDetail, BudgetCosts, ContractItem
+from procurement.models import Purchases, PlanItem, PlanItemDetail, BudgetCosts, Contract, ContractItem
 from procurement.serializers import PlanItemSerializer, PlanItemShortSerializer, PlanItemFullSerializer
 
 
@@ -59,6 +59,15 @@ class PlanItemViewSet(viewsets.ModelViewSet):
                 )
             )
 
+        specification_contract_ids = ContractItem.objects.filter(
+            plan_share__status=PlanItemStatus.ACTIVE,
+            plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
+            plan_share__budget_cost__plan_item_id=models.OuterRef(models.OuterRef('pk')),
+        ).values('contract_id')
+        contracts = Contract.objects.filter(
+            models.Q(plan_item_id=models.OuterRef('pk'))
+            | models.Q(pk__in=specification_contract_ids)
+        ).order_by()
         queryset = PlanItem.objects.prefetch_related(
             models.Prefetch(
                 'details',
@@ -66,31 +75,11 @@ class PlanItemViewSet(viewsets.ModelViewSet):
                 to_attr='active_plan_item_detail_prefetched'
             ),
         ).annotate(
-            has_contracts=models.Exists(
-                ContractItem.objects.filter(
-                    plan_share__status=PlanItemStatus.ACTIVE,
-                    plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
-                    plan_share__budget_cost__plan_item=models.OuterRef('pk'),
-                )
-            ),
-            # Запрос фронтенда (frontend_handoff.md, раздел 9.1, 2026-11-05): число
-            # уникальных договоров вместо просто "есть/нет" (у одной позиции может быть
-            # несколько ContractItem на один Contract — разные подразделения/строки одного
-            # договора, см. CurrentStatus.md пример 2026-102377498-66, 14 договоров). Считаем
-            # через коррелированный подзапрос с GROUP BY + COUNT(DISTINCT contract) — обычный
-            # annotate(Count(..., distinct=True)) вместе с другими join'ами в этом же queryset
-            # (напр. SearchFilter по details__title/details__okrb) рисковал бы задвоить счёт
-            # из-за fan-out по нескольким join'ам; подзапрос полностью изолирован от основного
-            # запроса, как и has_contracts выше (тот же приём, Exists вместо join-фильтра).
+            has_contracts=models.Exists(contracts),
             contracts_count=Coalesce(
                 models.Subquery(
-                    ContractItem.objects.filter(
-                        plan_share__status=PlanItemStatus.ACTIVE,
-                        plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
-                        plan_share__budget_cost__plan_item=models.OuterRef('pk'),
-                    ).order_by().values('plan_share__budget_cost__plan_item').annotate(
-                        count=models.Count('contract', distinct=True)
-                    ).values('count'),
+                    contracts.annotate(group=models.Value(1)).values('group')
+                    .annotate(count=models.Count('pk')).values('count'),
                     output_field=models.IntegerField(),
                 ),
                 0,
@@ -102,6 +91,9 @@ class PlanItemViewSet(viewsets.ModelViewSet):
 
         if self.action == 'list':
             params = self.request.query_params
+            has_contracts = params.get('has_contracts')
+            if has_contracts in ('true', 'false'):
+                queryset = queryset.filter(has_contracts=has_contracts == 'true')
 
             purchase_id = params.get('purchase', None)
 

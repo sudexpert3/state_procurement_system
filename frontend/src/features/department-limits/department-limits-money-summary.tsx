@@ -17,9 +17,20 @@ export const DepartmentLimitsMoneySummary = ({ items, isLoading }: Props) => {
     return <span className="text-muted-foreground">На сумму: считается…</span>;
   }
 
-  const total = items.reduce((sum, item) => sum + Number(item.amount ?? 0), 0);
+  const totals = items.reduce(
+    (sum, item) => ({
+      amount: sum.amount + Number(item.amount ?? 0),
+      plan: sum.plan + Number(item.plan_amount ?? 0),
+      paid: sum.paid + Number(item.paid_amount ?? 0),
+    }),
+    { amount: 0, plan: 0, paid: 0 },
+  );
 
   return (
-    <span className="text-muted-foreground">На сумму: {formatByn(total)}</span>
+    <div className="text-muted-foreground flex flex-wrap gap-x-3">
+      <span>На сумму: {formatByn(totals.amount)}</span>
+      <span>План: {formatByn(totals.plan)}</span>
+      <span>Оплата: {formatByn(totals.paid)}</span>
+    </div>
   );
 };

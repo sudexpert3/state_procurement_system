@@ -62,6 +62,7 @@ const baseNavMain = [
         title: "Общие деньги",
         url: ROUTES.REPORTS_GENERAL_MONEY,
       },
+      { title: "Статья подробно", url: ROUTES.REPORTS_ARTICLE_DETAIL },
       {
         title: "Оперативный",
         url: ROUTES.REPORTS_BUDGET_EXECUTION,

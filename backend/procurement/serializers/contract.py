@@ -79,12 +79,19 @@ class ContractSerializer(serializers.ModelSerializer):
         model = Contract
         fields = [
             'id', 'number', 'contract_date', 'supplier', 'supplier_detail',
-            'total_cost', 'buyer', 'parent_contract',
+            'total_cost', 'buyer', 'parent_contract', 'plan_item', 'received_date',
             'is_registered_in_treasury', 'payment_terms', 'planned_delivery_date',
             'notice', 'fixed_assets_plan_item', 'procurement_method_detail',
             'procurement_method_detail_info', 'construction_type', 'created_at',
             'items', 'payments', 'days_remaining', 'is_urgent_warning', 'quarterly_finance'
         ]
+
+    def validate_parent_contract(self, parent):
+        if parent is not None and self.instance is not None and parent.pk == self.instance.pk:
+            raise serializers.ValidationError(
+                "Дополнительное соглашение не может ссылаться на себя.",
+            )
+        return parent
 
     def get_quarterly_finance(self, obj) -> list:
         return obj.get_quarterly_finance()

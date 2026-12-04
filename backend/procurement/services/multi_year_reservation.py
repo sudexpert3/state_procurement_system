@@ -46,7 +46,7 @@ def compute_reserved_amount(plan_item, year, department_id=None):
     return qs.aggregate(s=Sum('contract_cost'))['s'] or Decimal('0')
 
 
-def compute_reserved_amount_by_article(functional_class_id, economic_class_id, year):
+def compute_reserved_amount_by_article(functional_class_id, economic_class_id, year, *, internal_ids=None):
     """Та же логика, что compute_reserved_amount(), но агрегированная по ВСЕЙ статье
     (functional_class+economic_class) сразу, а не по одной позиции плана — нужна для отчёта
     "Общие деньги" и калибровки доведённых лимитов (DEPARTMENT_LIMIT_CALIBRATION, Этап,
@@ -58,10 +58,12 @@ def compute_reserved_amount_by_article(functional_class_id, economic_class_id, y
         plan_share__budget_cost__functional_class_id=functional_class_id,
         plan_share__budget_cost__economic_class_id=economic_class_id,
     ).exclude(plan_share__budget_cost__year=year)
+    if internal_ids is not None:
+        qs = qs.filter(plan_share__budget_cost__internal_economic_class_id__in=internal_ids)
     return qs.aggregate(s=Sum('contract_cost'))['s'] or Decimal('0')
 
 
-def compute_prior_years_budget_costs_by_article(functional_class_id, economic_class_id, year):
+def compute_prior_years_budget_costs_by_article(functional_class_id, economic_class_id, year, *, internal_ids=None):
     """Второй, отдельный от `compute_reserved_amount_by_article()` случай многолетнего
     финансирования (запрос пользователя 2026-11-21, отчёт "Общие деньги") — позиция плана,
     опубликованная в ПРЕДЫДУЩЕМ годовом плане (`PlanItem.plan_purchase.year < year`), но
@@ -78,10 +80,13 @@ def compute_prior_years_budget_costs_by_article(functional_class_id, economic_cl
     где `plan_share.budget_cost.year == year` (там резерв считается ДО появления строки
     нужного года), а здесь считаются именно такие строки — разные `BudgetCosts`, не могут
     задвоить одну и ту же сумму."""
-    return BudgetCosts.objects.filter(
+    qs = BudgetCosts.objects.filter(
         functional_class_id=functional_class_id, economic_class_id=economic_class_id,
         year=year, status=PlanItemStatus.ACTIVE, plan_item__plan_purchase__year__lt=year,
-    ).aggregate(s=Sum('cost'))['s'] or Decimal('0')
+    )
+    if internal_ids is not None:
+        qs = qs.filter(internal_economic_class_id__in=internal_ids)
+    return qs.aggregate(s=Sum('cost'))['s'] or Decimal('0')
 
 
 def compute_available_for_distribution(budget_cost):

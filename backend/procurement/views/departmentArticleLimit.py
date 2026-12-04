@@ -91,7 +91,14 @@ class DepartmentArticleLimitViewSet(viewsets.ModelViewSet):
         objects = page if page is not None else queryset
         keys = {(o.internal_economic_class_id, o.department_id, o.year) for o in objects}
 
-        plan_amount_map = {key: dl_service.compute_reserved_by_plan_share(*key) for key in keys}
+        plan_keys = {
+            (o.internal_economic_class_id, o.department_id, o.year,
+             o.functional_class_id, o.economic_class_id)
+            for o in objects
+        }
+        plan_amount_map = {
+            key: dl_service.compute_reserved_by_plan_share(*key) for key in plan_keys
+        }
         paid_amount_map = {key: dl_service.compute_paid_actual_by_department(*key) for key in keys}
         element_map = dl_service.get_element_map({o.internal_economic_class_id for o in objects})
         context = self.get_serializer_context()

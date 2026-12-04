@@ -64,7 +64,9 @@ def get_element_map(internal_economic_class_ids):
     }
 
 
-def compute_reserved_by_plan_share(internal_economic_class_id, department_id, year):
+def compute_reserved_by_plan_share(
+    internal_economic_class_id, department_id, year, functional_class_id, economic_class_id,
+):
     """Сумма, уже привязанная к конкретным позициям плана этого держателя под этой подстатьёй
     и годом — PlanShare.shared_cost (ACTIVE), budget_cost тоже ACTIVE. Отображается в таблице
     «Распределение лимитов» как «сумма позиций в плане»."""
@@ -72,6 +74,8 @@ def compute_reserved_by_plan_share(internal_economic_class_id, department_id, ye
         status=PlanItemStatus.ACTIVE,
         budget_cost__status=PlanItemStatus.ACTIVE,
         budget_cost__internal_economic_class_id=internal_economic_class_id,
+        budget_cost__functional_class_id=functional_class_id,
+        budget_cost__economic_class_id=economic_class_id,
         budget_cost__year=year,
         department_id=department_id,
     )
@@ -83,7 +87,11 @@ def compute_available_department_limit(department_limit):
     сумма минус уже зарезервированное через PlanShare под этой же подстатьёй/годом/
     держателем."""
     reserved = compute_reserved_by_plan_share(
-        department_limit.internal_economic_class_id, department_limit.department_id, department_limit.year,
+        department_limit.internal_economic_class_id,
+        department_limit.department_id,
+        department_limit.year,
+        department_limit.functional_class_id,
+        department_limit.economic_class_id,
     )
     return department_limit.amount - reserved
 

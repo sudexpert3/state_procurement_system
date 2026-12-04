@@ -60,9 +60,7 @@ class CombinedRelationFilterSetMixin:
             combined_kwargs[lookup] = value
 
         if combined_kwargs:
-            queryset = queryset.filter(
-                **combined_kwargs, **self.combined_relation_extra_kwargs,
-            ).distinct()
+            queryset = self.apply_combined_relation_filters(queryset, combined_kwargs)
 
         for name, value in data.items():
             if name in self.combined_relation_fields:
@@ -73,3 +71,8 @@ class CombinedRelationFilterSetMixin:
                 f"but got a {type(queryset).__name__} instead."
             )
         return queryset
+
+    def apply_combined_relation_filters(self, queryset, conditions):
+        return queryset.filter(
+            **conditions, **self.combined_relation_extra_kwargs,
+        ).distinct()

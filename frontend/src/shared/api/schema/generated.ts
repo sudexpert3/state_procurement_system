@@ -2309,7 +2309,9 @@ export interface components {
        * Дата заключения договора
        * Format: date
        */
-      contract_date?: string;
+      contract_date?: string | null;
+      plan_item?: number | null;
+      received_date?: string | null;
       /** Исполнитель/Поставщик */
       supplier: number;
       readonly supplier_detail: components["schemas"]["Supplier"];
@@ -2940,7 +2942,9 @@ export interface components {
        * Дата заключения договора
        * Format: date
        */
-      contract_date?: string;
+      contract_date?: string | null;
+      plan_item?: number | null;
+      received_date?: string | null;
       /** Исполнитель/Поставщик */
       supplier?: number;
       readonly supplier_detail?: components["schemas"]["Supplier"];

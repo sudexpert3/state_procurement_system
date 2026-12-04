@@ -1,9 +1,9 @@
 import type { Contract } from "@/shared/api/schema";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { Loader2Icon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -50,6 +50,8 @@ const flattenProcurementMethods = (
 const emptyValues: ContractFormInput = {
   number: "",
   contract_date: null,
+  received_date: null,
+  plan_item: null,
   supplier: null,
   total_cost: 0,
   buyer: null,
@@ -65,6 +67,11 @@ const emptyValues: ContractFormInput = {
 
 type Props = {
   item: Contract | null;
+  initialPlan?: {
+    id: number;
+    num?: string | null;
+    buyer_detail?: { id: number } | null;
+  };
   onCancel: () => void;
   onSuccess: (contract: Contract) => void;
 };
@@ -78,9 +85,37 @@ type Props = {
  * использовать и для отдельного Drawer'а «Добавить договор», и как режим
  * «Редактировать» внутри Drawer'а просмотра карточки (см. `contract-detail.tsx`).
  */
-export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
+export const ContractForm = ({
+  item,
+  initialPlan,
+  onCancel,
+  onSuccess,
+}: Props) => {
+  const [serverErrors, setServerErrors] = useState<[string, string][]>([]);
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
   const isEdit = item !== null;
+
+  const [selectedPurchase, setSelectedPurchase] = useState<number>();
+  const currentYear = new Date().getFullYear();
+  const { data: purchases } = rqClient.useQuery("get", "/api/purchases/");
+  const purchase =
+    selectedPurchase ??
+    purchases?.find((plan) => plan.year === currentYear)?.id;
+  const plansQuery = rqClient.useQuery("get", "/api/plan_items/", {
+    params: { query: { limit: 10000, purchase } },
+    enabled: purchase !== undefined,
+  });
+  const planOptions = new Map(
+    (plansQuery.data?.results ?? []).map((plan) => [
+      plan.id,
+      [plan.num, plan.title].filter(Boolean).join(" — "),
+    ]),
+  );
+  if (initialPlan && !planOptions.has(initialPlan.id))
+    planOptions.set(initialPlan.id, initialPlan.num ?? String(initialPlan.id));
+  if (item?.plan_item && !planOptions.has(item.plan_item)) {
+    planOptions.set(item.plan_item, String(item.plan_item));
+  }
 
   const suppliersQuery = rqClient.useQuery("get", "/api/suppliers/");
   const buyersQuery = rqClient.useQuery("get", "/api/buyers/", {
@@ -112,7 +147,9 @@ export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
   const formValues: ContractFormInput = item
     ? {
         number: item.number,
-        contract_date: item.contract_date ? new Date(item.contract_date) : null,
+        contract_date: item.contract_date ? parseISO(item.contract_date) : null,
+        received_date: item.received_date ? parseISO(item.received_date) : null,
+        plan_item: item.plan_item ?? null,
         supplier: item.supplier,
         total_cost: Number(item.total_cost),
         buyer: item.buyer ?? null,
@@ -127,7 +164,12 @@ export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
         fixed_assets_plan_item: item.fixed_assets_plan_item ?? "",
         parent_contract: item.parent_contract ?? null,
       }
-    : emptyValues;
+    : {
+        ...emptyValues,
+        received_date: new Date(),
+        plan_item: initialPlan?.id ?? null,
+        buyer: initialPlan?.buyer_detail?.id ?? null,
+      };
 
   const { control, handleSubmit } = useForm<
     ContractFormInput,
@@ -135,21 +177,53 @@ export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
     ContractFormValues
   >({
     resolver: zodResolver(contractSchema),
-    values: formValues,
+    defaultValues: formValues,
   });
 
   const handleSuccess = (message: string, contract: Contract) => {
     queryClient.invalidateQueries({ queryKey: ["get", "/api/contracts/"] });
+    queryClient.invalidateQueries({ queryKey: ["get", "/api/plan_items/"] });
     toast.success(message);
     onSuccess(contract);
   };
 
+  const handleSaveError = (error: unknown) => {
+    if (error && typeof error === "object" && !(error instanceof Error)) {
+      const fieldLabels: Record<string, string> = {
+        number: "№ договора",
+        contract_date: "Дата заключения",
+        received_date: "Дата поступления в ООБФиЦ",
+        supplier: "Поставщик",
+        plan_item: "Пункт плана закупок",
+        buyer: "Исполнитель",
+        total_cost: "Сумма договора",
+        planned_delivery_date: "Плановая дата исполнения",
+        parent_contract: "Основной договор",
+        non_field_errors: "Договор",
+        detail: "Договор",
+      };
+      setServerErrors(
+        Object.entries(error).map(([field, messages]) => [
+          fieldLabels[field] ?? field,
+          Array.isArray(messages) ? messages.join(" ") : String(messages),
+        ]),
+      );
+      return;
+    }
+    handleHttpError(error, "Не удалось сохранить договор", true);
+  };
+
   const submit = handleSubmit((values) => {
+    setServerErrors([]);
     const body = {
       number: values.number,
       contract_date: values.contract_date
         ? format(values.contract_date, "yyyy-MM-dd")
         : null,
+      received_date: values.received_date
+        ? format(values.received_date, "yyyy-MM-dd")
+        : null,
+      plan_item: values.plan_item,
       supplier: values.supplier,
       total_cost: String(values.total_cost),
       buyer: values.buyer,
@@ -173,8 +247,7 @@ export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
         { params: { path: { id: item.id } }, body },
         {
           onSuccess: (updated) => handleSuccess("Договор обновлён", updated),
-          onError: (error) =>
-            handleHttpError(error, "Не удалось сохранить договор", true),
+          onError: handleSaveError,
         },
       );
     } else {
@@ -182,8 +255,7 @@ export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
         { body },
         {
           onSuccess: (created) => handleSuccess("Договор добавлен", created),
-          onError: (error) =>
-            handleHttpError(error, "Не удалось создать договор", true),
+          onError: handleSaveError,
         },
       );
     }
@@ -195,6 +267,68 @@ export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
         id="contract-form"
         onSubmit={submit}
         className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
+        {serverErrors.length > 0 && (
+          <ul role="alert" className="text-destructive text-sm">
+            {serverErrors.map(([field, message]) => (
+              <li key={field}>
+                {field} — {message}
+              </li>
+            ))}
+          </ul>
+        )}
+        <Controller
+          control={control}
+          name="plan_item"
+          render={({ field }) => (
+            <Field>
+              <FieldLabel htmlFor="contract-purchase">
+                Год плана закупок
+              </FieldLabel>
+              <select
+                id="contract-purchase"
+                className="bg-background rounded-md border p-2"
+                value={purchase ?? ""}
+                disabled={!purchases?.length}
+                onChange={(event) =>
+                  setSelectedPurchase(Number(event.target.value))
+                }>
+                {purchase === undefined && (
+                  <option value="" disabled>
+                    {currentYear}
+                  </option>
+                )}
+                {(purchases ?? []).map((plan) => (
+                  <option key={plan.id} value={plan.id}>
+                    {plan.year}
+                  </option>
+                ))}
+              </select>
+              <FieldLabel htmlFor="contract-plan-item">
+                Пункт плана закупок
+              </FieldLabel>
+              <select
+                id="contract-plan-item"
+                className="bg-background rounded-md border p-2"
+                value={field.value ?? ""}
+                onChange={(event) =>
+                  field.onChange(Number(event.target.value) || null)
+                }>
+                <option value="">Не выбран</option>
+                {[...planOptions].map(([id, num]) => (
+                  <option key={id} value={id}>
+                    {num}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        />
+        <DatePickerField
+          control={control}
+          name="received_date"
+          label="Дата поступления в ООБФиЦ"
+          className="w-fit max-w-full"
+        />
         <InputField
           control={control}
           name="number"
@@ -409,7 +543,7 @@ export const ContractForm = ({ item, onCancel, onSuccess }: Props) => {
         <InputField
           control={control}
           name="fixed_assets_plan_item"
-          label="Пункт перечня плана основных средств"
+          label="Пункт перечня основных средств"
           placeholder="Необязательно"
         />
 

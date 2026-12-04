@@ -7,6 +7,8 @@ export const contractSchema = z
   .object({
     number: z.string().min(1, { error: "Обязательное поле" }),
     contract_date: z.coerce.date<Date>().nullable(),
+    received_date: z.coerce.date<Date>().nullable(),
+    plan_item: z.number().nullable(),
     supplier: z.number().nullable(),
     total_cost: z.coerce
       .number<number>({ error: "Должно быть числом" })

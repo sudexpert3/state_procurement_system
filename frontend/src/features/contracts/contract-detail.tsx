@@ -4,7 +4,11 @@ import { useState } from "react";
 
 import { PencilIcon } from "lucide-react";
 
-import { ContractDetailBody } from "@/services/contracts";
+import {
+  ContractDetailBody,
+  ContractForm,
+  ContractRegistration,
+} from "@/services/contracts";
 import { Button } from "@/shared/components/ui/button";
 import {
   Drawer,
@@ -15,8 +19,6 @@ import {
   DrawerTitle,
 } from "@/shared/components/ui/drawer";
 import { cn } from "@/shared/lib/utils";
-
-import { ContractForm } from "./contract-form";
 
 type Props = {
   item: Contract | null;
@@ -61,6 +63,9 @@ const ContractDetailContent = ({
     <>
       <ContractDetailBody contract={item} />
       <DrawerFooter>
+        {canEdit && !item.contract_date && (
+          <ContractRegistration item={item} onUpdated={onUpdated} />
+        )}
         {canEdit && (
           <Button
             type="button"

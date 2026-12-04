@@ -105,7 +105,8 @@ from django.db.models import Sum
 
 from core.choices import PlanItemStatus
 from procurement.models import (
-    ArticleQuarterlyAllocation, BudgetCosts, ContractItem, DepartmentArticleLimit, TreasuryPayment,
+    ArticleQuarterlyAllocation, BudgetCosts, ContractItem, DepartmentArticleLimit,
+    InternalEconomicClassifier, TreasuryPayment,
 )
 from procurement.services.multi_year_reservation import (
     compute_prior_years_budget_costs_by_article, compute_reserved_amount_by_article,
@@ -142,7 +143,7 @@ def _economic_code_sort_key(code):
     return ' '.join(part.zfill(6) if part.isdigit() else part for part in str(code).split())
 
 
-def _compute_row(functional_class_id, economic_class_id, year):
+def _compute_row(functional_class_id, economic_class_id, year, *, internal_ids=None):
     allocation_qs = ArticleQuarterlyAllocation.objects.filter(
         functional_class_id=functional_class_id, economic_class_id=economic_class_id,
         year=year, status=PlanItemStatus.ACTIVE,
@@ -150,15 +151,20 @@ def _compute_row(functional_class_id, economic_class_id, year):
     sample = allocation_qs.select_related('functional_class', 'economic_class').first()
     planned_annual = allocation_qs.aggregate(s=Sum('amount'))['s'] or Decimal('0')
 
+    if internal_ids is not None:
+        planned_annual = Decimal('0')
+
     prior_years_obligations = (
-        compute_reserved_amount_by_article(functional_class_id, economic_class_id, year)
-        + compute_prior_years_budget_costs_by_article(functional_class_id, economic_class_id, year)
+        compute_reserved_amount_by_article(functional_class_id, economic_class_id, year, internal_ids=internal_ids)
+        + compute_prior_years_budget_costs_by_article(functional_class_id, economic_class_id, year, internal_ids=internal_ids)
     )
 
     department_limits = DepartmentArticleLimit.objects.filter(
         functional_class_id=functional_class_id, economic_class_id=economic_class_id,
         year=year, status=PlanItemStatus.ACTIVE,
     )
+    if internal_ids is not None:
+        department_limits = department_limits.filter(internal_economic_class_id__in=internal_ids)
     allocated_limit = department_limits.aggregate(s=Sum('amount'))['s'] or Decimal('0')
     is_calibrated = department_limits.exists()
 
@@ -166,6 +172,10 @@ def _compute_row(functional_class_id, economic_class_id, year):
         functional_class_id=functional_class_id, economic_class_id=economic_class_id,
         year=year, status=PlanItemStatus.ACTIVE,
     )
+    if internal_ids is not None:
+        entered_into_plan_qs = entered_into_plan_qs.filter(
+            internal_economic_class_id__in=internal_ids,
+        )
     entered_into_plan = entered_into_plan_qs.aggregate(s=Sum('cost'))['s'] or Decimal('0')
     entered_into_plan_public = entered_into_plan_qs.filter(
         plan_item__is_public=True,
@@ -174,20 +184,25 @@ def _compute_row(functional_class_id, economic_class_id, year):
         plan_item__is_public=False,
     ).aggregate(s=Sum('cost'))['s'] or Decimal('0')
 
-    contracts_sum = ContractItem.objects.filter(
+    contract_items = ContractItem.objects.filter(
         year=year,
         plan_share__status=PlanItemStatus.ACTIVE,
         plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
         plan_share__budget_cost__functional_class_id=functional_class_id,
         plan_share__budget_cost__economic_class_id=economic_class_id,
         plan_share__budget_cost__year=year,
-    ).aggregate(s=Sum('contract_cost'))['s'] or Decimal('0')
+    )
+    if internal_ids is not None:
+        contract_items = contract_items.filter(
+            plan_share__budget_cost__internal_economic_class_id__in=internal_ids,
+        )
+    contracts_sum = contract_items.aggregate(s=Sum('contract_cost'))['s'] or Decimal('0')
 
-    free_payments_sum = _free_payments_sum(functional_class_id, economic_class_id, year)
-    no_contract_items_sum = _no_contract_items_sum(functional_class_id, economic_class_id, year)
+    free_payments_sum = _free_payments_sum(functional_class_id, economic_class_id, year, internal_ids=internal_ids)
+    no_contract_items_sum = _no_contract_items_sum(functional_class_id, economic_class_id, year, internal_ids=internal_ids)
     committed_obligations = contracts_sum + free_payments_sum + no_contract_items_sum
 
-    paid_actual = _paid_actual(functional_class_id, economic_class_id, year)
+    paid_actual = _paid_actual(functional_class_id, economic_class_id, year, internal_ids=internal_ids)
 
     return {
         'functional_class_id': functional_class_id,
@@ -221,7 +236,7 @@ def _compute_row(functional_class_id, economic_class_id, year):
     }
 
 
-def _paid_actual(functional_class_id, economic_class_id, year):
+def _paid_actual(functional_class_id, economic_class_id, year, *, internal_ids=None):
     """Фактическая оплата по статье за год, нетто с учётом KindOfPayment.is_refund.
 
     Сопоставление платежа со статьёй — через общую `build_article_payment_filter()`
@@ -231,12 +246,14 @@ def _paid_actual(functional_class_id, economic_class_id, year):
         build_article_payment_filter(year, economic_class_id, functional_class_id)
     )
 
+    if internal_ids is not None:
+        qs = qs.filter(internal_economic_class_id__in=internal_ids)
     paid = qs.filter(kind__is_refund=False).aggregate(s=Sum('amount'))['s'] or Decimal('0')
     refunded = qs.filter(kind__is_refund=True).aggregate(s=Sum('amount'))['s'] or Decimal('0')
     return paid - refunded
 
 
-def _free_payments_sum(functional_class_id, economic_class_id, year):
+def _free_payments_sum(functional_class_id, economic_class_id, year, *, internal_ids=None):
     """Свободные платежи статьи (TreasuryPayment.contract IS NULL) — компонент новой формулы
     committed_obligations (2026-11-27, запрос пользователя: "свободные платежи по статье
     (административные процедуры + разовые платежи + иные, которые имеют тип - свободный
@@ -247,12 +264,14 @@ def _free_payments_sum(functional_class_id, economic_class_id, year):
     qs = TreasuryPayment.objects.filter(payment_year=year, contract__isnull=True).filter(
         build_article_payment_filter(year, economic_class_id, functional_class_id)
     )
+    if internal_ids is not None:
+        qs = qs.filter(internal_economic_class_id__in=internal_ids)
     paid = qs.filter(kind__is_refund=False).aggregate(s=Sum('amount'))['s'] or Decimal('0')
     refunded = qs.filter(kind__is_refund=True).aggregate(s=Sum('amount'))['s'] or Decimal('0')
     return paid - refunded
 
 
-def _no_contract_items_sum(functional_class_id, economic_class_id, year):
+def _no_contract_items_sum(functional_class_id, economic_class_id, year, *, internal_ids=None):
     """Сумма BudgetCosts.cost этой статьи/года у позиций плана, по которым НЕ заключено ни
     одного договора — компонент committed_obligations И отдельный столбец "Нет реализации
     ГПЗ" (2026-11-27, запрос пользователя — одно и то же число, показанное дважды). "Не
@@ -265,9 +284,43 @@ def _no_contract_items_sum(functional_class_id, economic_class_id, year):
         plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
     ).values('plan_share__budget_cost__plan_item_id')
 
-    return BudgetCosts.objects.filter(
+    qs = BudgetCosts.objects.filter(
         functional_class_id=functional_class_id, economic_class_id=economic_class_id,
         year=year, status=PlanItemStatus.ACTIVE,
     ).exclude(
         plan_item_id__in=plan_items_with_contract,
-    ).aggregate(s=Sum('cost'))['s'] or Decimal('0')
+    )
+    if internal_ids is not None:
+        qs = qs.filter(internal_economic_class_id__in=internal_ids)
+    return qs.aggregate(s=Sum('cost'))['s'] or Decimal('0')
+
+
+def compute_article_detail(year, economic_class_id, functional_class_id):
+    total = _compute_row(functional_class_id, economic_class_id, year)
+    classifiers = list(InternalEconomicClassifier.objects.values_list('id', 'code', 'name'))
+    elements = {code: name for _, code, name in classifiers if len(code) == 7}
+    groups = {}
+    for pk, code, _ in classifiers:
+        element = code[:7]
+        if element in elements:
+            groups.setdefault(element, []).append(pk)
+
+    rows = []
+    money_keys = [key for key, value in total.items() if isinstance(value, Decimal)]
+    for code, ids in sorted(groups.items()):
+        row = _compute_row(
+            functional_class_id, economic_class_id, year, internal_ids=ids,
+        )
+        if any(row[key] for key in money_keys):
+            rows.append({**row, 'element_code': code, 'element_name': elements[code]})
+
+    remainder = {
+        key: total[key] - sum(row[key] for row in rows)
+        for key in money_keys
+    }
+    if any(remainder.values()):
+        rows.append({
+            **total, **remainder,
+            'element_code': None, 'element_name': 'Без элемента',
+        })
+    return {'total': total, 'rows': rows}

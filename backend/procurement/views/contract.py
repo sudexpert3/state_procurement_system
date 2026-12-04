@@ -5,7 +5,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
 from rest_framework.permissions import AllowAny
 
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch, Q
 
 from core.choices import PlanItemStatus
 from ..filters import CombinedRelationFilterSetMixin
@@ -21,7 +21,7 @@ class ContractFilter(CombinedRelationFilterSetMixin, django_filters.FilterSet):
     # фронтенд мог запросить договоры конкретного пункта плана без вытягивания
     # всего реестра договоров и фильтрации на клиенте.
     plan_item = django_filters.NumberFilter(
-        field_name='items__plan_share__budget_cost__plan_item',
+        method='filter_plan_item',
         label='ID пункта плана (PlanItem)',
     )
     # Запрос фронтенда (правка 2026-11-17, CurrentStatus.md): была хотя бы одна
@@ -80,10 +80,10 @@ class ContractFilter(CombinedRelationFilterSetMixin, django_filters.FilterSet):
     # закрывается ранее найденный остаточный разрыв сумм "Договоров" vs "Общие деньги" на
     # строках 2027/2028 года у многолетних договоров (CurrentStatus.md, разбор 1.10.10.99).
     year = django_filters.NumberFilter(
-        field_name='items__year', label='Год позиции спецификации договора (ContractItem.year)',
+        field_name='items__year', label='Год договора',
     )
     combined_relation_fields = (
-        'plan_item', 'department', 'economic_class', 'functional_class', 'internal_economic_class', 'year',
+        'department', 'economic_class', 'functional_class', 'internal_economic_class', 'year',
     )
     # Правка 2026-11-27: без этого договор проходил фильтр по статье ЭКР через строку
     # спецификации, чья BudgetCosts уже ARCHIVE (заменена более новой версией при
@@ -101,6 +101,33 @@ class ContractFilter(CombinedRelationFilterSetMixin, django_filters.FilterSet):
             'supplier', 'plan_item', 'has_payments', 'expiring_within_days', 'department',
             'economic_class', 'functional_class', 'internal_economic_class', 'year',
         ]
+
+    def apply_combined_relation_filters(self, queryset, conditions):
+        if conditions.keys() != {'items__year'}:
+            return super().apply_combined_relation_filters(queryset, conditions)
+        value = conditions['items__year']
+        specification = ContractItem.objects.filter(
+            contract_id=OuterRef('pk'), year=value,
+            plan_share__status=PlanItemStatus.ACTIVE,
+            plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
+        )
+        intake_year = (
+            Q(plan_item__plan_purchase__year=value)
+            | Q(plan_item__isnull=True, received_date__year=value)
+            | Q(plan_item__isnull=True, received_date__isnull=True, contract_date__year=value)
+        )
+        return queryset.filter(
+            Exists(specification) | (Q(items__isnull=True) & intake_year)
+        )
+
+    def filter_plan_item(self, queryset, name, value):
+        specification = ContractItem.objects.filter(
+            contract_id=OuterRef('pk'),
+            plan_share__status=PlanItemStatus.ACTIVE,
+            plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
+            plan_share__budget_cost__plan_item_id=value,
+        )
+        return queryset.filter(Q(plan_item_id=value) | Exists(specification))
 
     def filter_has_payments(self, queryset, name, value):
         if value:

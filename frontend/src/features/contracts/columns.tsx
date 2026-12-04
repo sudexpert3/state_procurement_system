@@ -1,87 +1,103 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { Contract } from "@/shared/api/schema";
 
-import { EyeIcon } from "lucide-react";
-
-import {
-  DataTableCell,
-  DataTableColumnHeader,
-} from "@/shared/components/data-table/data-table-cell";
+import { ContractRegistration } from "@/services/contracts";
+import { DataTableCell } from "@/shared/components/data-table/data-table-cell";
 import { Badge } from "@/shared/components/ui/badge";
-import { Button } from "@/shared/components/ui/button";
 import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 
-export const createColumns = (
-  onOpen: (item: Contract) => void,
-): ColumnDef<Contract>[] => [
+export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
   {
     accessorKey: "number",
     header: "№ договора",
+    size: 120,
     cell: ({ getValue }) => <DataTableCell>{getValue<string>()}</DataTableCell>,
   },
   {
     accessorKey: "contract_date",
-    header: "Дата заключения",
-    cell: ({ getValue }) => (
-      <DataTableCell>
-        {formatDate(getValue<string | undefined>())}
+    header: () => (
+      <>
+        Дата
+        <br />
+        заключения
+      </>
+    ),
+    meta: { label: "Дата заключения" },
+    size: 96,
+    cell: ({ getValue, row }) => (
+      <DataTableCell
+        className={getValue() ? undefined : "bg-yellow-100 text-yellow-950"}>
+        {canEdit && !row.original.contract_date ? (
+          <div className="[&_button]:px-1 [&_button]:text-xs">
+            <ContractRegistration item={row.original} />
+          </div>
+        ) : (
+          formatDate(getValue<string | null | undefined>())
+        )}
       </DataTableCell>
     ),
   },
   {
     id: "supplier",
-    // Фикс. ширина + перенос текста (и на заголовке, и на ячейках) — без
-    // этого длинные наименования контрагентов растягивали всю таблицу до
-    // горизонтального скролла (по умолчанию у ячеек whitespace-nowrap, см.
-    // shared/components/ui/table.tsx).
-    size: 260,
-    header: () => (
-      <DataTableColumnHeader className="w-64 max-w-64 whitespace-normal">
-        Контрагент
-      </DataTableColumnHeader>
-    ),
+    size: 240,
+    header: "Контрагент",
     cell: ({ row }) => (
-      <DataTableCell className="w-64 max-w-64 break-words whitespace-normal">
-        {row.original.supplier_detail.name}
+      <DataTableCell>{row.original.supplier_detail.name}</DataTableCell>
+    ),
+  },
+  {
+    id: "procurement_subject",
+    header: "Предмет закупки",
+    cell: ({ row }) => (
+      <DataTableCell>
+        {[
+          ...new Set(
+            row.original.items.map((item) => item.title).filter(Boolean),
+          ),
+        ].join(", ") || "—"}
       </DataTableCell>
     ),
   },
   {
     accessorKey: "total_cost",
-    header: "Сумма договора",
+    header: () => (
+      <>
+        Сумма
+        <br />
+        договора
+      </>
+    ),
+    meta: { label: "Сумма договора" },
+    size: 138,
     cell: ({ getValue }) => (
       <DataTableCell>{formatByn(getValue<string>())}</DataTableCell>
     ),
   },
   {
     accessorKey: "planned_delivery_date",
-    header: "Плановая дата исполнения",
+    header: () => (
+      <>
+        Плановая
+        <br />
+        дата
+        <br />
+        исполнения
+      </>
+    ),
+    meta: { label: "Плановая дата исполнения" },
+    size: 102,
     cell: ({ row }) => (
-      <DataTableCell className="flex items-center gap-2">
-        {formatDate(row.original.planned_delivery_date)}
+      <DataTableCell className="flex flex-col items-start gap-1">
+        <span className="whitespace-nowrap">
+          {formatDate(row.original.planned_delivery_date)}
+        </span>
         {row.original.is_urgent_warning && (
-          <Badge variant="destructive">
+          <Badge variant="destructive" className="whitespace-normal">
             Осталось {row.original.days_remaining} дн.
           </Badge>
         )}
       </DataTableCell>
     ),
-  },
-  {
-    id: "actions",
-    size: 50,
-    cell: ({ row }) => (
-      <DataTableCell>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => onOpen(row.original)}>
-          <EyeIcon size={16} className="text-muted-foreground" />
-        </Button>
-      </DataTableCell>
-    ),
-    enableSorting: false,
-    enableHiding: false,
   },
 ];

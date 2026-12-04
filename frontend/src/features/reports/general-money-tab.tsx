@@ -4,6 +4,8 @@ import type { GeneralMoneyRow } from "@/services/reports";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { Link, useNavigate } from "react-router";
+
 import { useGeneralMoneyReportQuery } from "@/services/reports";
 import { ColumnVisibilityDropdown } from "@/shared/components/data-table/column-visibility-dropdown";
 import { DataTable } from "@/shared/components/data-table/data-table";
@@ -14,41 +16,9 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { TableCell, TableRow } from "@/shared/components/ui/table";
 import { formatByn } from "@/shared/lib/helpers/format-money";
+import { ROUTES } from "@/shared/model/routes";
 
-type MoneyKey = Exclude<
-  keyof GeneralMoneyRow,
-  | "functional_class_id"
-  | "economic_class_id"
-  | "functional_code"
-  | "economic_code"
-  | "economic_description"
-  | "year"
-  | "is_calibrated"
->;
-
-const MONEY_COLUMNS: { key: MoneyKey; label: string }[] = [
-  { key: "planned_annual", label: "Плановое назначение на год" },
-  {
-    key: "prior_years_obligations",
-    label: "Принятые обязательства прошлых лет",
-  },
-  { key: "available_limit", label: "Доступные лимиты" },
-  { key: "allocated_limit", label: "Доведённые лимиты" },
-  { key: "unassigned_limit", label: "Резерв лимита" },
-  { key: "entered_into_plan", label: "Всего внесено в ГПЗ" },
-  { key: "entered_into_plan_public", label: "Публикуемые пункты ГПЗ" },
-  { key: "entered_into_plan_non_public", label: "Непубликуемые пункты" },
-  { key: "committed_obligations", label: "Принято обязательств" },
-  { key: "contracts_sum", label: "Сумма договоров" },
-  { key: "no_contract_items_sum", label: "Нет реализации ГПЗ" },
-  { key: "paid_actual", label: "Фактическая оплата" },
-  { key: "unallocated_limit", label: "Остаток незапланированных средств" },
-  { key: "remainder_unobligated", label: "Остаток от принятых обязательств" },
-  {
-    key: "remainder_with_actual",
-    label: "Остаток с учётом фактических расходов",
-  },
-];
+import { MONEY_COLUMNS, type MoneyKey } from "./money-columns";
 
 // Статья ЭКР в коде — это первые два сегмента ("1 10 10 99" → "1 10", "2 40
 // 03 00" → "2 40"), на этом уровне пользователь просил промежуточные суммы.
@@ -126,6 +96,15 @@ const buildRows = (data: GeneralMoneyRow[]): Row[] => {
   return result;
 };
 
+const articleDestination = (row: GeneralMoneyRow) => ({
+  pathname: ROUTES.REPORTS_ARTICLE_DETAIL,
+  search: new URLSearchParams({
+    year: String(row.year),
+    economic_class: String(row.economic_class_id),
+    functional_class: String(row.functional_class_id),
+  }).toString(),
+});
+
 const createColumns = (): ColumnDef<Row, unknown>[] => [
   {
     id: "article",
@@ -158,9 +137,12 @@ const createColumns = (): ColumnDef<Row, unknown>[] => [
         // столбца под параграф не заводим — вся информация о статье должна
         // быть в одном месте.
         <DataTableCell className="text-left whitespace-normal">
-          <div className="font-medium whitespace-nowrap">
+          <Link
+            className="font-medium whitespace-nowrap underline"
+            onClick={(event) => event.stopPropagation()}
+            to={articleDestination(data.row)}>
             {data.row.economic_code}
-          </div>
+          </Link>
           <div className="text-muted-foreground text-xs">
             {data.row.economic_description}
           </div>
@@ -205,6 +187,7 @@ const createColumns = (): ColumnDef<Row, unknown>[] => [
 ];
 
 export const GeneralMoneyTab = () => {
+  const navigate = useNavigate();
   const [year, setYear] = useState(new Date().getFullYear());
   const [columnsSlot, setColumnsSlot] = useState<HTMLDivElement | null>(null);
 
@@ -241,6 +224,9 @@ export const GeneralMoneyTab = () => {
       <DataTable
         data={rows}
         columns={columns}
+        getRow={(row) => {
+          if (row.kind === "data") void navigate(articleDestination(row.row));
+        }}
         isLoading={isLoading}
         cellClassName="text-center"
         // Длинные заголовки колонок переносятся в 2-4 строки — ширину

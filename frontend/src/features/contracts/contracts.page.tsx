@@ -7,6 +7,7 @@ import { PlusIcon } from "lucide-react";
 import { useSearchParams } from "react-router";
 
 import { useCurrentUser } from "@/services/auth";
+import { ContractForm } from "@/services/contracts";
 import { rqClient } from "@/shared/api/instance";
 import { DataTable } from "@/shared/components/data-table/data-table";
 import { DataTablePagination } from "@/shared/components/data-table/data-table-pagination";
@@ -28,11 +29,9 @@ import {
   DrawerTitle,
 } from "@/shared/components/ui/drawer";
 import { useLocalStorageState } from "@/shared/lib/react/use-local-storage-state";
-import { cn } from "@/shared/lib/utils";
 
 import { createColumns } from "./columns";
 import { ContractDetail } from "./contract-detail";
-import { ContractForm } from "./contract-form";
 import { ContractsMoneySummary } from "./contracts-money-summary";
 import {
   type ClassFilterValue,
@@ -317,7 +316,7 @@ const ContractsPage = () => {
     },
   );
 
-  const columns = useMemo(() => createColumns(setSelected), []);
+  const columns = useMemo(() => createColumns(canEdit), [canEdit]);
 
   return (
     <Card className="max-w-full flex-1 gap-2 bg-transparent ring-0">
@@ -335,13 +334,18 @@ const ContractsPage = () => {
           </CardAction>
         )}
       </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col">
+      <CardContent className="@container/contracts flex min-h-0 flex-1 flex-col">
         <DataTable
           data={data?.results ?? []}
           columns={columns}
           isLoading={isLoading}
-          cellClassName=""
+          fixedLayout
+          cellClassName="px-1.5 wrap-anywhere whitespace-normal"
+          headerClassName="h-auto px-1.5 py-2 wrap-anywhere whitespace-normal @max-[52.5rem]/contracts:[&:nth-child(1)]:w-20! @max-[52.5rem]/contracts:[&:nth-child(3)]:w-40! @max-[52.5rem]/contracts:[&:nth-child(5)]:w-23!"
           getRow={setSelected}
+          getRowClassName={(contract) =>
+            contract.contract_date ? undefined : "bg-yellow-50"
+          }
           fillAvailableHeight
           actions={() => (
             <div className="py-4">
@@ -404,12 +408,7 @@ const ContractsPage = () => {
       />
 
       <Drawer open={createOpen} onOpenChange={setCreateOpen} direction="right">
-        <DrawerContent
-          className={cn(
-            "flex flex-col",
-            "data-[vaul-drawer-direction=right]:w-[calc(100%-50px)]",
-            "data-[vaul-drawer-direction=right]:sm:max-w-[calc(100%-50px)]",
-          )}>
+        <DrawerContent className="data-[vaul-drawer-direction=right]:w-full data-[vaul-drawer-direction=right]:sm:max-w-[72rem]">
           <DrawerHeader>
             <DrawerTitle>Новый договор</DrawerTitle>
           </DrawerHeader>

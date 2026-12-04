@@ -12,7 +12,14 @@ from procurement.services import get_current_year, get_current_date
 class Contract(models.Model):
     """Единый договор (Шапка)"""
     number = models.CharField("Номер договора", max_length=64)
-    contract_date = models.DateField("Дата заключения договора", db_index=True, default=get_current_date)
+    contract_date = models.DateField("Дата заключения договора", db_index=True, null=True, blank=True)
+    received_date = models.DateField(
+        "Дата поступления в ООБФиЦ", default=get_current_date, null=True, blank=True
+    )
+    plan_item = models.ForeignKey(
+        "PlanItem", on_delete=models.PROTECT, related_name="direct_contracts",
+        null=True, blank=True, verbose_name="Пункт плана закупок",
+    )
     supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="contracts",
                                  verbose_name="Исполнитель/Поставщик")
     total_cost = models.DecimalField("Общая сумма договора", max_digits=15, decimal_places=2)
@@ -27,7 +34,7 @@ class Contract(models.Model):
     planned_delivery_date = models.DateField("Плановая дата поставки / выполнения работ / оказания услуг",
                                              db_index=True)
     notice = models.TextField("Примечание / Дополнительная информация", blank=True, null=True)
-    fixed_assets_plan_item = models.CharField("Пункт перечня плана основных средств", max_length=255, blank=True,
+    fixed_assets_plan_item = models.CharField("Пункт перечня основных средств", max_length=255, blank=True,
                                               null=True)
     procurement_method_detail = models.ForeignKey(ProcurementMethodDetail,
                                                   on_delete=models.PROTECT,

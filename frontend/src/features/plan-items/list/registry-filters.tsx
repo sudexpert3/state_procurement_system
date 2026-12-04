@@ -153,6 +153,8 @@ type RegistryFiltersProps = {
   onBuyerFilterChange: (value: BuyerFilterValue) => void;
   departmentFilter: DepartmentFilterValue;
   onDepartmentFilterChange: (value: DepartmentFilterValue) => void;
+  hasContracts: string;
+  onHasContractsChange: (value: string) => void;
   statusCategoryFilter: StatusCategoryFilterValue;
   onStatusCategoryFilterChange: (value: StatusCategoryFilterValue) => void;
   /**
@@ -171,6 +173,8 @@ export const RegistryFilters = ({
   onBuyerFilterChange,
   departmentFilter,
   onDepartmentFilterChange,
+  hasContracts,
+  onHasContractsChange,
   statusCategoryFilter,
   onStatusCategoryFilterChange,
   planSharesUnsetFilter,
@@ -233,7 +237,12 @@ export const RegistryFilters = ({
       sortOptions(
         (functionalCodes ?? [])
           .filter((code) => code.is_active !== false)
-          .map((code) => ({ id: code.code_api, label: code.code_api })),
+          .map((code) => ({
+            id: code.code_api,
+            label: code.description
+              ? `${code.code_api} — ${code.description}`
+              : code.code_api,
+          })),
       ),
     [functionalCodes],
   );
@@ -294,7 +303,8 @@ export const RegistryFilters = ({
         columnId="functional_code"
         options={functionalCodeOptions}
         isLoading={isFunctionalLoading}
-        placeholder="Функциональный код..."
+        placeholder="Параграф..."
+        inputClassName="w-[16.8rem] bg-white"
       />
       <FacetCombobox
         table={table}
@@ -359,6 +369,18 @@ export const RegistryFilters = ({
                 </SelectItem>
               ))
             )}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <Select value={hasContracts} onValueChange={onHasContractsChange}>
+        <SelectTrigger aria-label="Наличие договора" className="w-56 bg-white">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          <SelectGroup>
+            <SelectItem value="all">Все закупки</SelectItem>
+            <SelectItem value="true">С договором</SelectItem>
+            <SelectItem value="false">Без договора</SelectItem>
           </SelectGroup>
         </SelectContent>
       </Select>

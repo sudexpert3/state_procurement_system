@@ -21,6 +21,7 @@ export const ROUTES = {
   CUSTOM_CATEGORIES: `/custom-categories`,
   DEPARTMENT_LIMITS: `/department-limits`,
   REPORTS: `/reports`,
+  REPORTS_ARTICLE_DETAIL: "/reports/article-detail",
   REPORTS_GENERAL_MONEY: `/reports/general-money`,
   REPORTS_BUDGET_EXECUTION: `/reports/budget-execution`,
   BUYERS: `/buyers`,

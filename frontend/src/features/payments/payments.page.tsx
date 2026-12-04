@@ -371,12 +371,14 @@ const PaymentsPage = () => {
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex min-h-0 flex-1 flex-col">
+      <CardContent className="@container/payments flex min-h-0 flex-1 flex-col">
         <DataTable
           data={data?.results ?? []}
           columns={columns}
           isLoading={isLoading}
-          cellClassName=""
+          fixedLayout
+          cellClassName="px-1.5 wrap-anywhere whitespace-normal"
+          headerClassName="h-auto px-1.5 py-2 wrap-anywhere whitespace-normal [&:nth-child(6)]:text-right @max-[52.5rem]/payments:[&:nth-child(4)]:w-26! @max-[52.5rem]/payments:[&:nth-child(5)]:w-24! @max-[56rem]/payments:[&:nth-child(7)]:w-34!"
           getRow={handleView}
           fillAvailableHeight
           actions={() => (
