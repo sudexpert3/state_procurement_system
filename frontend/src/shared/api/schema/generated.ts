@@ -1547,6 +1547,26 @@ export interface paths {
     patch: operations["plan_items_partial_update"];
     trace?: never;
   };
+  "/api/plan_items/create-with-financing/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * @description Эндпоинт управления неизменяемыми мастер-записями позиций годового плана ГПЗ.
+     *     Обеспечивает сквозной оперативный контроль лимитов и кассового исполнения обязательств.
+     */
+    post: operations["plan_items_create_with_financing_create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/plan_items_details/": {
     parameters: {
       query?: never;
@@ -3537,6 +3557,14 @@ export interface components {
      * @enum {string}
      */
     PlanItemChangeForecastKindEnum: "PLAN_ITEM_CHANGE";
+    PlanItemCreate: {
+      plan_purchase: number;
+      num?: string;
+      /** Публикуется на goszakupki.by? */
+      is_public?: boolean;
+      detail: components["schemas"]["PlanItemNewDetail"];
+      financing?: components["schemas"]["PlanItemNewBudget"][];
+    };
     PlanItemDetail: {
       readonly id: number;
       plan_item: number;
@@ -3681,6 +3709,101 @@ export interface components {
      * @description Канонический сериализатор позиций ГПЗ для собственного React-фронтенда.
      *     Автоматически собирает плоский корень, активный текст и финансовые лимиты.
      */
+    PlanItemNewBudget: {
+      /**
+       * Год финансирования из бюджета
+       * Format: int64
+       */
+      year?: number;
+      /**
+       * Ориентировочная стоимость позиции ГПЗ
+       * Format: decimal
+       */
+      cost?: string;
+      /** Функциональная классификация */
+      functional_class?: number | null;
+      /** Внешний код ЭКР */
+      economic_class?: number | null;
+      /** Программная классификация */
+      program_class?: number | null;
+      /** Экономический код расходов (ЭКР) */
+      internal_economic_class?: number | null;
+      /** Код ведомственной классификации */
+      department_code?: string | null;
+      /** УНК заказчика позиции */
+      unk?: string | null;
+      /**
+       * Код территориального казначейства
+       * Format: int64
+       */
+      tk_id?: number | null;
+      /**
+       * Код бюджета позиции плана
+       * Format: int64
+       */
+      budget_code?: number;
+      /** Описание кода бюджета */
+      budget_code_name?: string;
+      shares?: components["schemas"]["PlanItemNewShare"][];
+    };
+    PlanItemNewDetail: {
+      /** Наименование позиции ГПЗ на goszakupki.by */
+      title: string;
+      /** Продукция по ОКРБ 007 */
+      okrb_product?: number | null;
+      /** Вид предмета закупки для позиции ГПЗ на goszakupki.by */
+      type?: components["schemas"]["TypeEnum"];
+      /**
+       * Объем закупки позиции ГПЗ на goszakupki.by
+       * Format: decimal
+       */
+      val_amount?: string;
+      /** Единица измерения */
+      val_unit?: number | null;
+      /**
+       * Цена позиции ГПЗ за счет средств внебюджетных фондов на goszakupki.by
+       * Format: decimal
+       */
+      fund_cost?: string;
+      /**
+       * Цена позиции ГПЗ за счет средств собственных средств на goszakupki.by
+       * Format: decimal
+       */
+      inner_cost?: string;
+      /** Валюта позиции ГПЗ на goszakupki.by */
+      val_currency?: components["schemas"]["ValCurrencyEnum"];
+      procedure_months?: number[];
+      /** Отметка о проведении закупки организатором на goszakupki.by */
+      is_by_organizator?: boolean;
+      /** Закупщик */
+      buyer?: number | null;
+      /** Подразделения-бенефициары (без выделения лимита) */
+      beneficiary_departments?: number[];
+    };
+    PlanItemNewShare: {
+      /** Подразделение ГКСЭ */
+      department: number;
+      /**
+       * Количество для подразделения
+       * Format: decimal
+       */
+      shared_amount?: string;
+      /**
+       * Сумма для подразделения (BYN)
+       * Format: decimal
+       */
+      shared_cost?: string;
+      /**
+       * Сумма для подразделения (внебюджетные фонды) (BYN)
+       * Format: decimal
+       */
+      shared_fund_cost?: string;
+      /**
+       * Сумма для подразделения (собственные средства) (BYN)
+       * Format: decimal
+       */
+      shared_inner_cost?: string;
+    };
     PlanItemShort: {
       readonly id: number;
       /** Регистрационный номер позиции ГПЗ на goszakupki.by */
@@ -7301,6 +7424,31 @@ export interface operations {
     };
     responses: {
       200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PlanItem"];
+        };
+      };
+    };
+  };
+  plan_items_create_with_financing_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PlanItemCreate"];
+        "application/x-www-form-urlencoded": components["schemas"]["PlanItemCreate"];
+        "multipart/form-data": components["schemas"]["PlanItemCreate"];
+      };
+    };
+    responses: {
+      201: {
         headers: {
           [name: string]: unknown;
         };

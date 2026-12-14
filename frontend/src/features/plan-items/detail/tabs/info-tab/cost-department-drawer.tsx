@@ -49,8 +49,16 @@ type Props = {
   budgetCostId: number | null;
   excludedDepartmentIds: number[];
   onClose: () => void;
-  onSuccess: () => void;
-};
+} & (
+  | { onSuccess: () => void; draft?: never }
+  | {
+      onSuccess?: never;
+      draft: {
+        initialValues?: CostDepartmentFormInput;
+        onSave: (values: CostDepartmentFormValues) => void;
+      };
+    }
+);
 
 const defaultValues: CostDepartmentFormInput = {
   department_id: 0,
@@ -70,9 +78,10 @@ export const CostDepartmentDrawer = ({
   excludedDepartmentIds,
   onClose,
   onSuccess,
+  draft,
 }: Props) => {
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
-  const isEdit = item !== null;
+  const isEdit = item !== null || draft?.initialValues !== undefined;
 
   const departmentsQuery = rqClient.useQuery("get", "/api/departments/", {
     params: { query: { is_active: true } },
@@ -94,15 +103,17 @@ export const CostDepartmentDrawer = ({
   );
   const isPending = createMutation.isPending || updateMutation.isPending;
 
-  const formValues: CostDepartmentFormInput = item
-    ? {
-        department_id: item.department_detail.id,
-        shared_amount: Number(item.shared_amount),
-        shared_cost: Number(item.shared_cost),
-        shared_inner_cost: Number(item.shared_inner_cost),
-        shared_fund_cost: Number(item.shared_fund_cost),
-      }
-    : defaultValues;
+  const formValues: CostDepartmentFormInput =
+    draft?.initialValues ??
+    (item
+      ? {
+          department_id: item.department_detail.id,
+          shared_amount: Number(item.shared_amount),
+          shared_cost: Number(item.shared_cost),
+          shared_inner_cost: Number(item.shared_inner_cost),
+          shared_fund_cost: Number(item.shared_fund_cost),
+        }
+      : defaultValues);
 
   const { control, handleSubmit } = useForm<
     CostDepartmentFormInput,
@@ -125,10 +136,16 @@ export const CostDepartmentDrawer = ({
   const handleSuccess = (message: string) => {
     toast.success(message);
     onClose();
-    onSuccess();
+    onSuccess?.();
   };
 
   const submit = handleSubmit((values) => {
+    if (draft) {
+      draft.onSave(values);
+      onClose();
+      return;
+    }
+
     const body = {
       department: values.department_id,
       shared_amount: String(values.shared_amount),

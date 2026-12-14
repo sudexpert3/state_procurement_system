@@ -393,7 +393,11 @@ const PlansItemsPage = () => {
   }, []);
 
   const handleAddProcurement = () => {
-    navigate(ROUTES.PLAN_ITEM_ADD);
+    navigate(
+      purchase
+        ? `${ROUTES.PLAN_ITEM_ADD}?purchase=${purchase}`
+        : ROUTES.PLAN_ITEM_ADD,
+    );
   };
 
   return (

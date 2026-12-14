@@ -2997,6 +2997,77 @@ class PlanItemContractsCountTestCase(TestCase):
         self.assertEqual(item['contracts_count'], 2)
 
 
+class PlanItemCreateWithFinancingTestCase(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.plan = Purchases.objects.create(year=2027)
+        self.buyer = Buyer.objects.create(shot_name='Исполнитель', full_name='Исполнитель закупки')
+        self.holder = Department.objects.create(short_name='Держатель', full_name='Держатель лимита')
+        self.beneficiary = Department.objects.create(short_name='Получатель', full_name='Получатель закупки')
+        self.url = '/api/plan_items/create-with-financing/'
+        self.data = {
+            'plan_purchase': self.plan.pk,
+            'is_public': False,
+            'detail': {
+                'title': 'Новая закупка',
+                'buyer': self.buyer.pk,
+                'beneficiary_departments': [self.beneficiary.pk],
+                'val_amount': '10.000',
+                'procedure_months': [3, 1, 3],
+                'fund_cost': '20.00',
+            },
+            'financing': [{
+                'cost': '100.00',
+                'department_code': '055',
+                'unk': '1534',
+                'tk_id': 104,
+                'budget_code': 90000,
+                'budget_code_name': 'Республиканский бюджет',
+                'shares': [{
+                    'department': self.holder.pk,
+                    'shared_amount': '10.000',
+                    'shared_cost': '100.00',
+                    'shared_fund_cost': '20.00',
+                }],
+            }],
+        }
+
+    def test_creates_position_and_displays_distribution_in_card(self):
+        response = self.client.post(self.url, self.data, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        item = PlanItem.objects.get(pk=response.data['id'])
+        self.assertEqual(item.num, '2027-INTERNAL-00001')
+        detail = item.details.get()
+        self.assertEqual(detail.num, item.num)
+        self.assertEqual(detail.status, PlanItemStatus.ACTIVE)
+        self.assertEqual(detail.procedure_months, [1, 3])
+        self.assertEqual(detail.buyer, self.buyer)
+        self.assertEqual(detail.beneficiary_departments.get(), self.beneficiary)
+        budget = item.budget_costs.get()
+        self.assertEqual(budget.year, 2027)
+        self.assertEqual(budget.status, PlanItemStatus.ACTIVE)
+        self.assertEqual(budget.plan_shares.get().department, self.holder)
+
+        card = self.client.get(f'/api/plan_items/{item.pk}/')
+        self.assertEqual(card.status_code, 200, card.data)
+        self.assertEqual(Decimal(card.data['aggregated_cost']['total_cost']), Decimal('120.00'))
+        financing = card.data['economic_details'][0]
+        for field in ('department_code', 'unk', 'tk_id', 'budget_code', 'budget_code_name'):
+            self.assertEqual(financing[field], self.data['financing'][0][field])
+
+    def test_rolls_back_position_when_distribution_exceeds_budget(self):
+        self.data['financing'][0]['shares'][0]['shared_cost'] = '100.01'
+        response = self.client.post(self.url, self.data, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertIn('financing', response.data)
+        self.assertFalse(PlanItem.objects.filter(plan_purchase=self.plan).exists())
+        self.assertFalse(PlanItemDetail.objects.exists())
+        self.assertFalse(BudgetCosts.objects.exists())
+        self.assertFalse(PlanShare.objects.exists())
+
+
 class PlanItemDetailDirectEditTestCase(TestCase):
     """КРИТИЧНЫЙ БАГ (найден агентом-фронтендом, 2026-11-16): PlanItemDetailSerializer.update()
     принудительно сбрасывал status в DRAFT при ЛЮБОМ PATCH, даже не затрагивающем status вовсе

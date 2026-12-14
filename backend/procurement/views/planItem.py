@@ -3,11 +3,14 @@ from django.db.models.functions import Coalesce, RowNumber
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import viewsets, filters
+from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 
 from core.choices import PlanItemStatus
 from procurement.models import Purchases, PlanItem, PlanItemDetail, BudgetCosts, Contract, ContractItem
 from procurement.serializers import PlanItemSerializer, PlanItemShortSerializer, PlanItemFullSerializer
+from procurement.serializers.planItemCreate import PlanItemCreateSerializer
 
 
 def _parse_id(raw_value):
@@ -347,6 +350,14 @@ class PlanItemViewSet(viewsets.ModelViewSet):
             return PlanItemShortSerializer
 
         return PlanItemFullSerializer
+
+    @extend_schema(request=PlanItemCreateSerializer, responses={201: PlanItemSerializer})
+    @action(detail=False, methods=['post'], url_path='create-with-financing')
+    def create_with_financing(self, request):
+        serializer = PlanItemCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        item = serializer.save()
+        return Response(PlanItemSerializer(item).data, status=201)
 
     def paginate_queryset(self, queryset):
         """

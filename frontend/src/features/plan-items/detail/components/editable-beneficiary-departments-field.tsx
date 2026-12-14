@@ -1,7 +1,7 @@
 import type { Department } from "@/shared/api/schema";
 import type { components } from "@/shared/api/schema/generated";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Loader2Icon, PencilIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +9,6 @@ import { toast } from "sonner";
 import { rqClient } from "@/shared/api/instance";
 import { DetailField } from "@/shared/components/detail-field";
 import { Button } from "@/shared/components/ui/button";
-import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
   Drawer,
   DrawerClose,
@@ -18,7 +17,10 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/shared/components/ui/drawer";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
+
+import { BeneficiaryDepartmentsSelect } from "../../beneficiary-departments-select";
 
 type Props = {
   detailId: number | null;
@@ -26,9 +28,6 @@ type Props = {
   canEdit: boolean;
   onSuccess: () => void;
 };
-
-const flattenDepartments = (nodes: Department[]): Department[] =>
-  nodes.flatMap((node) => [node, ...flattenDepartments(node.sub_departments)]);
 
 export const EditableBeneficiaryDepartmentsField = ({
   detailId,
@@ -38,6 +37,7 @@ export const EditableBeneficiaryDepartmentsField = ({
 }: Props) => {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
+  const portalContainer = useRef<HTMLDivElement | null>(null);
   const departmentsQuery = rqClient.useQuery(
     "get",
     "/api/departments/",
@@ -106,7 +106,7 @@ export const EditableBeneficiaryDepartmentsField = ({
       />
 
       <Drawer open={open} onOpenChange={setOpen} direction="right">
-        <DrawerContent className="flex flex-col">
+        <DrawerContent ref={portalContainer} className="flex flex-col">
           <DrawerHeader>
             <DrawerTitle>Изменить подразделения-бенефициары</DrawerTitle>
           </DrawerHeader>
@@ -118,24 +118,18 @@ export const EditableBeneficiaryDepartmentsField = ({
             {departmentsQuery.isError && (
               <p role="alert">Не удалось загрузить справочник подразделений</p>
             )}
-            {[...options.values()].map((department) => (
-              <label
-                key={department.id}
-                className="flex items-start gap-2 text-sm">
-                <Checkbox
-                  checked={selected.includes(department.id)}
-                  disabled={mutation.isPending}
-                  onCheckedChange={(checked) =>
-                    setSelected((previous) =>
-                      checked
-                        ? [...previous, department.id]
-                        : previous.filter((id) => id !== department.id),
-                    )
-                  }
-                />
-                {department.full_name || department.short_name}
-              </label>
-            ))}
+            <BeneficiaryDepartmentsSelect
+              options={[...options.values()]
+                .map((department) => ({
+                  id: department.id,
+                  label: department.short_name || department.full_name,
+                }))
+                .sort((a, b) => a.label.localeCompare(b.label, "ru"))}
+              selected={selected}
+              onChange={setSelected}
+              disabled={mutation.isPending}
+              portalContainer={portalContainer}
+            />
           </form>
           <DrawerFooter>
             <Button
