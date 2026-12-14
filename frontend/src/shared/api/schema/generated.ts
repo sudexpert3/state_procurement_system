@@ -3224,6 +3224,8 @@ export interface components {
       /** Закупщик */
       buyer?: number | null;
       readonly buyer_detail?: components["schemas"]["Buyer"];
+      /** Подразделения-бенефициары (без выделения лимита) */
+      beneficiary_departments?: number[];
     };
     PatchedPlanItemHistoryEvent: {
       readonly id?: number;
@@ -3598,6 +3600,8 @@ export interface components {
       /** Закупщик */
       buyer?: number | null;
       readonly buyer_detail: components["schemas"]["Buyer"];
+      /** Подразделения-бенефициары (без выделения лимита) */
+      beneficiary_departments?: number[];
     };
     PlanItemExclusionForecast: {
       /**
@@ -3647,6 +3651,7 @@ export interface components {
       readonly procedure_months: number[];
       readonly is_by_organizator: number[];
       readonly buyer_detail: components["schemas"]["Buyer"][];
+      readonly beneficiary_departments: components["schemas"]["Department"][];
       readonly aggregated_cost: components["schemas"]["CostDetailResponseSchema"];
       readonly economic_details: components["schemas"]["BudgetCostsForItem"][];
     };
@@ -7156,6 +7161,8 @@ export interface operations {
   plan_items_list: {
     parameters: {
       query?: {
+        /** @description Идентификаторы подразделений-бенефициаров через запятую. */
+        beneficiary_departments?: string;
         /** @description Number of results to return per page. */
         limit?: number;
         /** @description The initial index from which to return the results. */

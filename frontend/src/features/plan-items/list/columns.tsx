@@ -35,9 +35,11 @@ export const createColumns = (): ColumnDef<PlanItemShort>[] => [
           <Badge
             variant="outline"
             className={
-              isPublic
-                ? "border-green-200 bg-green-100 font-medium text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300"
-                : "border-blue-200 bg-blue-100 font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300"
+              row.original.is_active === false
+                ? "border-red-200 bg-red-100 font-medium text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300"
+                : isPublic
+                  ? "border-green-200 bg-green-100 font-medium text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300"
+                  : "border-blue-200 bg-blue-100 font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300"
             }>
             {row.getValue("num")}
           </Badge>

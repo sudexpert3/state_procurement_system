@@ -36,8 +36,10 @@ export const InfoTab = ({ plan }: { plan: PlanItemFull }) => {
   // BudgetCostsSerializer.update()) — бэкенд исправил и восстановил
   // повреждённые записи (см. CurrentStatus.md, корневой), включено обратно.
   const { data: currentUser } = useCurrentUser();
+  const isArchived = plan.is_active === false;
   const canEditDirectly =
-    currentUser?.role === "ADMIN_MAIN" || currentUser?.role === "FINANCIER";
+    !isArchived &&
+    (currentUser?.role === "ADMIN_MAIN" || currentUser?.role === "FINANCIER");
 
   const selectedEconomicDetail = plan.economic_details.find(
     (detail) => detail.id === drawerState?.economicDetailId,
@@ -126,11 +128,11 @@ export const InfoTab = ({ plan }: { plan: PlanItemFull }) => {
                     />
                     <DetailField
                       label="Функциональная классификация"
-                      value={year.functional_class_detail.description}
+                      value={year.functional_class_detail?.description}
                     />
                     <DetailField
                       label="Экономическая классификация"
-                      value={year.economic_class_detail.description}
+                      value={year.economic_class_detail?.description}
                     />
                     <EditableInternalEconomicClassField
                       budgetCostId={year.id}
@@ -140,7 +142,7 @@ export const InfoTab = ({ plan }: { plan: PlanItemFull }) => {
                     />
                     <DetailField
                       label="Программная классификация"
-                      value={year.program_class_detail.description}
+                      value={year.program_class_detail?.description}
                     />
                     <DetailField
                       label="Ведомственная классификация"
@@ -170,21 +172,29 @@ export const InfoTab = ({ plan }: { plan: PlanItemFull }) => {
                       data={year.cost_departments}
                       className="bg-background border-2 shadow-sm"
                       actions={
-                        <Button
-                          onClick={() =>
-                            setDrawerState({
-                              economicDetailId: year.id,
-                              item: null,
-                            })
-                          }>
-                          <PlusIcon size={16} />
-                          Добавить подразделение
-                        </Button>
+                        !isArchived && (
+                          <Button
+                            onClick={() =>
+                              setDrawerState({
+                                economicDetailId: year.id,
+                                item: null,
+                              })
+                            }>
+                            <PlusIcon size={16} />
+                            Добавить подразделение
+                          </Button>
+                        )
                       }
-                      onEdit={(item) =>
-                        setDrawerState({ economicDetailId: year.id, item })
+                      onEdit={
+                        isArchived
+                          ? undefined
+                          : (item) =>
+                              setDrawerState({
+                                economicDetailId: year.id,
+                                item,
+                              })
                       }
-                      onDelete={handleDelete}
+                      onDelete={isArchived ? undefined : handleDelete}
                       deletingId={deletingId}
                     />
                   </div>

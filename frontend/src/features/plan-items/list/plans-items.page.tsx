@@ -128,6 +128,16 @@ const PlansItemsPage = () => {
     departmentParam != null
       ? Number(departmentParam)
       : storedFilters.departmentFilter;
+  const beneficiaryDepartments = [
+    ...new Set(
+      (searchParams.get("beneficiary_departments") ?? "")
+        .split(",")
+        .map(Number)
+        .filter((id) => Number.isSafeInteger(id) && id > 0),
+    ),
+  ];
+  const beneficiaryDepartmentsParam =
+    beneficiaryDepartments.join(",") || undefined;
 
   // "active" — дефолт и на бэкенде (без параметра в запросе), и здесь, в т.ч.
   // как откат для уже существующих значений в localStorage, сохранённых до
@@ -234,6 +244,22 @@ const PlansItemsPage = () => {
     });
   };
 
+  const handleBeneficiaryDepartmentsChange = (ids: number[]) => {
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (ids.length) {
+        params.set(
+          "beneficiary_departments",
+          [...ids].sort((a, b) => a - b).join(","),
+        );
+      } else {
+        params.delete("beneficiary_departments");
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
   const handleStatusCategoryFilterChange = (
     value: StatusCategoryFilterValue,
   ) => {
@@ -311,6 +337,7 @@ const PlansItemsPage = () => {
           buyer_unset: buyerFilter === "unset" || undefined,
           buyer: typeof buyerFilter === "number" ? buyerFilter : undefined,
           department: departmentFilter !== "all" ? departmentFilter : undefined,
+          beneficiary_departments: beneficiaryDepartmentsParam,
           has_contracts: hasContracts === "all" ? undefined : hasContracts,
           status_category:
             statusCategoryFilter !== "active"
@@ -348,6 +375,7 @@ const PlansItemsPage = () => {
           buyer_unset: buyerFilter === "unset" || undefined,
           buyer: typeof buyerFilter === "number" ? buyerFilter : undefined,
           department: departmentFilter !== "all" ? departmentFilter : undefined,
+          beneficiary_departments: beneficiaryDepartmentsParam,
           has_contracts: hasContracts === "all" ? undefined : hasContracts,
           status_category:
             statusCategoryFilter !== "active"
@@ -420,6 +448,10 @@ const PlansItemsPage = () => {
                 onBuyerFilterChange={handleBuyerFilterChange}
                 departmentFilter={departmentFilter}
                 onDepartmentFilterChange={handleDepartmentFilterChange}
+                beneficiaryDepartments={beneficiaryDepartments}
+                onBeneficiaryDepartmentsChange={
+                  handleBeneficiaryDepartmentsChange
+                }
                 hasContracts={hasContracts}
                 onHasContractsChange={(value) =>
                   setSearchParams((previous) => {

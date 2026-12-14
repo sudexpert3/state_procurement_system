@@ -19,7 +19,9 @@ class PlanItemDetailViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         """Оптимизируем SQL-запросы в зависимости от действия"""
         if self.action in ['list', 'retrieve']:
-            return PlanItemDetail.objects.all().select_related('plan_item').prefetch_related('okrb_product', 'val_unit')
+            return PlanItemDetail.objects.select_related('plan_item').prefetch_related(
+                'okrb_product', 'val_unit', 'beneficiary_departments',
+            )
         return PlanItemDetail.objects.all()
 
     def paginate_queryset(self, queryset):

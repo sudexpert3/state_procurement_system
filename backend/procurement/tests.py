@@ -2557,6 +2557,37 @@ class PlanItemBuyerDepartmentFilterTestCase(TestCase):
         self.assertEqual(self._ids(department=self.dept_1.id), {self.item_a.id, self.item_b.id})
         self.assertEqual(self._ids(department=self.dept_2.id), {self.item_b.id, self.item_c.id})
 
+    def test_filter_by_beneficiaries_combines_with_funding_department(self):
+        self.item_a.details.get().beneficiary_departments.add(self.dept_2)
+        self.item_b.details.get().beneficiary_departments.add(self.dept_1, self.dept_2)
+        both = f'{self.dept_1.pk},{self.dept_2.pk}'
+
+        self.assertEqual(self._ids(beneficiary_departments=str(self.dept_1.pk)), {self.item_b.pk})
+        self.assertEqual(self._ids(beneficiary_departments=both), {self.item_a.pk, self.item_b.pk})
+        self.assertEqual(
+            self._ids(beneficiary_departments=both, department=self.dept_2.pk),
+            {self.item_b.pk},
+        )
+
+    def test_filter_by_beneficiaries_uses_latest_archived_version(self):
+        self.item_a.is_active = False
+        self.item_a.save(update_fields=['is_active'])
+        old_detail = self.item_a.details.get()
+        old_detail.status = PlanItemStatus.ARCHIVE
+        old_detail.save(update_fields=['status'])
+        old_detail.beneficiary_departments.add(self.dept_1)
+        latest = PlanItemDetail.objects.create(
+            plan_item=self.item_a, status=PlanItemStatus.ARCHIVE, num=self.item_a.num,
+            title='Latest archived version',
+        )
+        latest.beneficiary_departments.add(self.dept_2)
+
+        self.assertEqual(self._ids(status_category='excluded', beneficiary_departments=str(self.dept_1.pk)), set())
+        self.assertEqual(
+            self._ids(status_category='excluded', beneficiary_departments=str(self.dept_2.pk)),
+            {self.item_a.pk},
+        )
+
     def test_combined_buyer_and_department_filters(self):
         self.assertEqual(
             self._ids(buyer=self.buyer_b.id, department=self.dept_2.id), {self.item_b.id},
@@ -2846,6 +2877,49 @@ class PlanItemContractsCountTestCase(TestCase):
         self.assertFalse(item['contracts'])
         self.assertEqual(item['contracts_count'], 0)
 
+    def test_excluded_item_displays_latest_versions_without_registry_totals(self):
+        self.plan_item.is_active = False
+        self.plan_item.save(update_fields=['is_active'])
+        self.plan_item.details.update(status=PlanItemStatus.ARCHIVE)
+        PlanItemDetail.objects.create(
+            plan_item=self.plan_item, status=PlanItemStatus.ARCHIVE,
+            num=self.plan_item.num, title='Latest version', val_amount=Decimal('2'),
+        )
+        self.plan_item.budget_costs.update(status=PlanItemStatus.ARCHIVE)
+        new_budget = BudgetCosts.objects.create(
+            plan_item=self.plan_item, status=PlanItemStatus.ARCHIVE, purchases_items_id=1,
+            cost=Decimal('900.00'), year=2027,
+        )
+        extra_budget = BudgetCosts.objects.create(
+            plan_item=self.plan_item, status=PlanItemStatus.ARCHIVE, purchases_items_id=1,
+            cost=Decimal('50.00'), year=2028,
+        )
+
+        for category in ('excluded', 'all'):
+            response = self.client.get('/api/plan_items/', {
+                'purchase': self.purchases.pk, 'status_category': category,
+            })
+            self.assertEqual(response.status_code, 200)
+            row, = response.json()['results']
+            self.assertEqual(row['title'], 'Latest version')
+            self.assertEqual(
+                [detail['id'] for detail in row['economic_details']],
+                [new_budget.pk, extra_budget.pk],
+            )
+            self.assertEqual(row['aggregated_cost'], 950)
+            self.assertEqual(row['matched_cost'], 0)
+            self.assertEqual(row['matched_details'], [])
+
+        response = self.client.get(f'/api/plan_items/{self.plan_item.pk}/')
+        self.assertEqual(response.status_code, 200)
+        row = response.json()
+        self.assertEqual(row['title'], 'Latest version')
+        self.assertEqual(
+            [detail['id'] for detail in row['economic_details']],
+            [new_budget.pk, extra_budget.pk],
+        )
+        self.assertEqual(Decimal(str(row['aggregated_cost']['budget_cost'])), Decimal('950'))
+
     def test_direct_contract_without_date_is_in_both_registries(self):
         from django.contrib.auth import get_user_model
         from rest_framework.test import APIClient
@@ -2946,6 +3020,32 @@ class PlanItemDetailDirectEditTestCase(TestCase):
         instance = serializer.save()
         self.assertEqual(instance.status, PlanItemStatus.ACTIVE)
         self.assertEqual(instance.buyer_id, self.buyer_b.pk)
+
+    def test_patch_beneficiary_departments_updates_card_and_can_clear(self):
+        from rest_framework.test import APIClient
+
+        first = Department.objects.create(full_name='First beneficiary', short_name='First')
+        second = Department.objects.create(full_name='Second beneficiary', short_name='Second')
+        client = APIClient()
+        edit_url = f'/api/plan_items_details/{self.detail.pk}/'
+        card_url = f'/api/plan_items/{self.detail.plan_item_id}/'
+
+        for department_ids in ([first.pk, second.pk], []):
+            with self.subTest(department_ids=department_ids):
+                response = client.patch(
+                    edit_url, {'beneficiary_departments': department_ids}, format='json',
+                )
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(response.data['status'], PlanItemStatus.ACTIVE)
+                self.assertEqual(response.data['buyer'], self.buyer_a.pk)
+                self.assertCountEqual(response.data['beneficiary_departments'], department_ids)
+
+                card = client.get(card_url)
+                self.assertEqual(card.status_code, 200, card.data)
+                self.assertCountEqual(
+                    [department['id'] for department in card.data['beneficiary_departments']],
+                    department_ids,
+                )
 
     def test_patch_reaffirming_same_active_status_is_a_noop(self):
         serializer = PlanItemDetailSerializer(

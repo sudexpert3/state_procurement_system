@@ -17,6 +17,7 @@ import { formatMoney } from "@/shared/lib/helpers/format-money";
 
 import { typeLabel } from "../plan-meta";
 
+import { EditableBeneficiaryDepartmentsField } from "./editable-beneficiary-departments-field";
 import { EditableBuyerField } from "./editable-buyer-field";
 
 const getTypeLabel = (type: string) =>
@@ -31,7 +32,8 @@ export const SubjectInfoCard = ({ plan }: { plan: PlanItemFull }) => {
   // доступно только этим двум ролям, см. core/choices.py (описание прав
   // FINANCIER).
   const canEditDirectly =
-    currentUser?.role === "ADMIN_MAIN" || currentUser?.role === "FINANCIER";
+    plan.is_active !== false &&
+    (currentUser?.role === "ADMIN_MAIN" || currentUser?.role === "FINANCIER");
 
   // Для PATCH /api/plan_items_details/{id}/ нужен id активной версии
   // PlanItemDetail — PlanItemFull.id (из /api/plan_items/{id}/) это id
@@ -103,6 +105,14 @@ export const SubjectInfoCard = ({ plan }: { plan: PlanItemFull }) => {
               // (Buyer[]), но реально бэкенд всегда отдаёт один объект
               // Buyer — см. CurrentStatus.md, раздел "хвосты бэка".
               currentBuyer={plan.buyer_detail as unknown as Buyer | null}
+              canEdit={canEditDirectly}
+              onSuccess={invalidate}
+            />
+          </div>
+          <div className="min-w-40 flex-1">
+            <EditableBeneficiaryDepartmentsField
+              detailId={activeDetailId}
+              departments={plan.beneficiary_departments ?? []}
               canEdit={canEditDirectly}
               onSuccess={invalidate}
             />

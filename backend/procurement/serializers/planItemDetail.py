@@ -12,7 +12,7 @@ class PlanItemDetailSerializer(serializers.ModelSerializer):
         fields = ['id', 'plan_item', 'created_at', 'changed_at', 'status', 'change_request', 'purchases_item_id',
                   'purchases_id', 'unp_budget', 'num', 'title', 'okrb', 'okrb_title', 'okrb_product', 'type',
                   'val_amount', 'val_type', 'val_unit', 'fund_cost', 'inner_cost', 'val_currency', 'procedure_months',
-                  'is_by_organizator', 'buyer', 'buyer_detail'
+                  'is_by_organizator', 'buyer', 'buyer_detail', 'beneficiary_departments'
                   ]
         extra_kwargs = {
             'created_at': {'required': False},
@@ -23,6 +23,7 @@ class PlanItemDetailSerializer(serializers.ModelSerializer):
             'purchases_item_id': {'required': False},
         }
 
+    @transaction.atomic
     def update(self, instance, validated_data):
         # КРИТИЧНЫЙ БАГ (найден агентом-фронтендом, 2026-11-16): раньше ЛЮБОЙ PATCH —
         # даже не затрагивающий status вовсе (напр. {"buyer": 4}) — принудительно сбрасывал

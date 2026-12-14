@@ -306,7 +306,10 @@ class BudgetCostsForItemSerializer(serializers.ModelSerializer):
         }
 
     def get_cost_departments(self, obj):
-        plan_shares = obj.plan_shares.filter(status=PlanItemStatus.ACTIVE)
+        statuses = [PlanItemStatus.ACTIVE]
+        if self.context.get('show_archived_funding'):
+            statuses.append(PlanItemStatus.ARCHIVE)
+        plan_shares = obj.plan_shares.filter(status__in=statuses)
         return PlanShareForBudgetCustSerializer(plan_shares, many=True, context=self.context).data
 
 

@@ -4,6 +4,7 @@ import type { Department, PlanItemShort } from "@/shared/api/schema";
 import { useEffect, useMemo } from "react";
 
 import { rqClient } from "@/shared/api/instance";
+import { Button } from "@/shared/components/ui/button";
 import { Checkbox } from "@/shared/components/ui/checkbox";
 import {
   Combobox,
@@ -13,6 +14,14 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/shared/components/ui/combobox";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -143,7 +152,7 @@ type RegistryFiltersProps = {
   table: Table<PlanItemShort>;
   /**
    * Фильтр по исполнителю (`?buyer=<id>` / `?buyer_unset=true`), по
-   * подразделению, для которого проводится закупка (`?department=<id>`), и
+   * подразделению-держателю (`?department=<id>`) и
    * по категории позиции (`?status_category=`) — ни один из них не привязан
    * ни к одной отображаемой колонке реестра, поэтому, в отличие от фильтров
    * по кодам ЭКР выше, управляются явными пропами, а не через
@@ -153,6 +162,8 @@ type RegistryFiltersProps = {
   onBuyerFilterChange: (value: BuyerFilterValue) => void;
   departmentFilter: DepartmentFilterValue;
   onDepartmentFilterChange: (value: DepartmentFilterValue) => void;
+  beneficiaryDepartments: number[];
+  onBeneficiaryDepartmentsChange: (ids: number[]) => void;
   hasContracts: string;
   onHasContractsChange: (value: string) => void;
   statusCategoryFilter: StatusCategoryFilterValue;
@@ -173,6 +184,8 @@ export const RegistryFilters = ({
   onBuyerFilterChange,
   departmentFilter,
   onDepartmentFilterChange,
+  beneficiaryDepartments,
+  onBeneficiaryDepartmentsChange,
   hasContracts,
   onHasContractsChange,
   statusCategoryFilter,
@@ -352,12 +365,18 @@ export const RegistryFilters = ({
         onValueChange={(v) =>
           onDepartmentFilterChange(v === "all" ? v : Number(v))
         }>
-        <SelectTrigger className="w-56 bg-white">
-          <SelectValue placeholder="Подразделение..." />
+        <SelectTrigger
+          aria-label="Подразделения-держатели"
+          className="w-56 bg-white">
+          <SelectValue>
+            {departmentFilter === "all"
+              ? "Подразделения-держатели"
+              : `Держатели: ${departments.find(({ id }) => id === departmentFilter)?.short_name ?? departmentFilter}`}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent position="popper">
           <SelectGroup>
-            <SelectItem value="all">Все подразделения</SelectItem>
+            <SelectItem value="all">Подразделения-держатели</SelectItem>
             {isDepartmentsLoading ? (
               <SelectItem value="loading" disabled>
                 Загрузка...
@@ -372,6 +391,43 @@ export const RegistryFilters = ({
           </SelectGroup>
         </SelectContent>
       </Select>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" className="bg-white">
+            Подразделения-бенефициары
+            {beneficiaryDepartments.length > 0 &&
+              ` (${beneficiaryDepartments.length})`}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
+          <DropdownMenuItem
+            disabled={!beneficiaryDepartments.length}
+            onSelect={() => onBeneficiaryDepartmentsChange([])}>
+            Сбросить выбор
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {isDepartmentsLoading && (
+            <DropdownMenuItem disabled>Загрузка…</DropdownMenuItem>
+          )}
+          {departments.map((department) => (
+            <DropdownMenuCheckboxItem
+              key={department.id}
+              checked={beneficiaryDepartments.includes(department.id)}
+              onSelect={(event) => event.preventDefault()}
+              onCheckedChange={(checked) =>
+                onBeneficiaryDepartmentsChange(
+                  checked
+                    ? [...beneficiaryDepartments, department.id]
+                    : beneficiaryDepartments.filter(
+                        (id) => id !== department.id,
+                      ),
+                )
+              }>
+              {department.short_name}
+            </DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Select value={hasContracts} onValueChange={onHasContractsChange}>
         <SelectTrigger aria-label="Наличие договора" className="w-56 bg-white">
           <SelectValue />

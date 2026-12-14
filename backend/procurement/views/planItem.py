@@ -1,6 +1,7 @@
 from django.db import models
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, RowNumber
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import viewsets, filters
 from rest_framework.permissions import AllowAny
 
@@ -21,6 +22,49 @@ def _parse_id(raw_value):
         return None
 
 
+def _latest_archived_budgets():
+    return BudgetCosts.objects.filter(
+        status=PlanItemStatus.ARCHIVE,
+        plan_item__is_active=False,
+    ).annotate(
+        version_rank=models.Window(
+            expression=RowNumber(),
+            partition_by=[
+                'plan_item_id', 'year', 'budget_code', 'functional_class_id',
+                'economic_class_id', 'functional_code', 'economic_code',
+            ],
+            order_by=models.F('pk').desc(),
+        ),
+    ).filter(version_rank=1)
+
+
+def _with_archived_financing(queryset, archived_budgets):
+    return queryset.prefetch_related(
+        models.Prefetch(
+            'details',
+            queryset=PlanItemDetail.objects.filter(
+                status=PlanItemStatus.ARCHIVE, plan_item__is_active=False,
+            ).select_related('val_unit').order_by('-pk')[:1],
+            to_attr='archived_plan_details_prefetched',
+        ),
+        models.Prefetch(
+            'budget_costs',
+            queryset=archived_budgets.select_related(
+                'internal_economic_class', 'functional_class', 'economic_class',
+                'program_class',
+            ).order_by('year', 'pk'),
+            to_attr='archived_budget_costs_prefetched',
+        ),
+    )
+
+
+@extend_schema_view(list=extend_schema(parameters=[
+    OpenApiParameter(
+        'beneficiary_departments',
+        type=str,
+        description='Идентификаторы подразделений-бенефициаров через запятую.',
+    ),
+]))
 class PlanItemViewSet(viewsets.ModelViewSet):
     """
     Эндпоинт управления неизменяемыми мастер-записями позиций годового плана ГПЗ.
@@ -142,7 +186,7 @@ class PlanItemViewSet(viewsets.ModelViewSet):
             economic_code = params.get('economic_code', None)
             internal_economic_code = params.get('internal_economic_code', None)
 
-            budget_costs_conditions = {'status': PlanItemStatus.ACTIVE}
+            budget_costs_conditions = {}
             if functional_code:
                 # 2026-11-26: было `functional_code=...` — денормализованная строка "как
                 # пришло с goszakupki.by", заполняется ТОЛЬКО синхронизацией с порталом
@@ -171,10 +215,18 @@ class PlanItemViewSet(viewsets.ModelViewSet):
             # под них префетч режется по фильтру, для футера реестра (сумма внизу должна
             # соответствовать активному фильтру, см. PlanItemShortSerializer).
             queryset = with_default_budget_prefetch(queryset)
+            archived_budgets = None
+            if status_category in ('excluded', 'all') or (
+                not status_category and params.get('is_active', '').strip().lower() == 'false'
+            ):
+                archived_budgets = _latest_archived_budgets()
+                queryset = _with_archived_financing(queryset, archived_budgets)
             queryset = queryset.prefetch_related(
                 models.Prefetch(
                     'budget_costs',
-                    queryset=BudgetCosts.objects.filter(**budget_costs_conditions).select_related(
+                    queryset=BudgetCosts.objects.filter(
+                        status=PlanItemStatus.ACTIVE, **budget_costs_conditions,
+                    ).select_related(
                         'internal_economic_class', 'functional_class', 'economic_class',
                     ),
                     to_attr='matched_budget_costs_prefetched',
@@ -189,7 +241,21 @@ class PlanItemViewSet(viewsets.ModelViewSet):
                     f'budget_costs__{field}': value
                     for field, value in budget_costs_conditions.items()
                 }
-                queryset = queryset.filter(**plan_item_conditions).distinct()
+                active_match = models.Q(
+                    is_active=True, budget_costs__status=PlanItemStatus.ACTIVE,
+                    **plan_item_conditions,
+                )
+                if archived_budgets is None:
+                    queryset = queryset.filter(active_match).distinct()
+                else:
+                    archive_match = BudgetCosts.objects.filter(
+                        plan_item_id=models.OuterRef('pk'),
+                        pk__in=archived_budgets.values('pk'),
+                        **budget_costs_conditions,
+                    )
+                    queryset = queryset.filter(
+                        active_match | models.Exists(archive_match),
+                    ).distinct()
 
             # Запрос фронтенда (правка 2026-11-17, CurrentStatus.md): фильтр "исполнитель
             # не определён" для реестра закупок — позиции, у которых в активной
@@ -229,6 +295,26 @@ class PlanItemViewSet(viewsets.ModelViewSet):
                     budget_costs__plan_shares__department_id=department_id,
                 ).distinct()
 
+            beneficiary_ids = {
+                int(value)
+                for value in params.get('beneficiary_departments', '').split(',')
+                if value.isascii() and value.isdecimal() and len(value) <= 19
+                and 0 < int(value) <= 2**63 - 1
+            }
+            if beneficiary_ids:
+                details = PlanItemDetail.objects.filter(plan_item_id=models.OuterRef('pk'))
+                active_detail = details.filter(status=PlanItemStatus.ACTIVE).order_by('-pk')
+                archived_detail = details.filter(status=PlanItemStatus.ARCHIVE).order_by('-pk')
+                queryset = queryset.alias(
+                    beneficiary_detail_id=models.Case(
+                        models.When(is_active=True, then=models.Subquery(active_detail.values('pk')[:1])),
+                        default=models.Subquery(archived_detail.values('pk')[:1]),
+                    ),
+                ).filter(models.Exists(PlanItemDetail.objects.filter(
+                    pk=models.OuterRef('beneficiary_detail_id'),
+                    beneficiary_departments__in=beneficiary_ids,
+                )))
+
             # Запрос пользователя (2026-11-26): фильтр реестра закупок — позиции, у которых
             # в Сведения о финансировании ЕСТЬ хотя бы одна активная строка бюджета
             # (BudgetCosts), но НИ У ОДНОЙ из них не добавлено распределение по
@@ -249,7 +335,7 @@ class PlanItemViewSet(viewsets.ModelViewSet):
             return queryset
 
         if self.action == 'retrieve':
-            return PlanItem.objects.prefetch_related('details', 'budget_costs')
+            return _with_archived_financing(PlanItem.objects.all(), _latest_archived_budgets())
 
         return with_default_budget_prefetch(queryset).all()
 

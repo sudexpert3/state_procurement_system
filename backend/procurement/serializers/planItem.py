@@ -6,6 +6,7 @@ from procurement.models import PlanItem, PlanShare, ContractItem
 from .budgetCosts import BudgetCostsForItemSerializer, CostDetailResponseSchema, BudgetCostsForShortItemSerializer
 from .planShare import PlanShareSerializer
 from .buyer import BuyerSerializer
+from .department import DepartmentSerializer
 
 
 class PlanItemSerializer(serializers.ModelSerializer):
@@ -46,6 +47,9 @@ class PlanItemShortSerializer(serializers.ModelSerializer):
         ПУСТОЙ список (`[]`, не `None`), поэтому старая проверка `is None` его
         не отличала от "префетча вообще не было" и лезла в индекс несуществующего
         элемента."""
+        if not obj.is_active:
+            archived = getattr(obj, 'archived_plan_details_prefetched', [])
+            return archived[0] if archived else None
         active_pids = getattr(obj, 'active_plan_item_detail_prefetched', None)
         if active_pids is None:
             obj._cached_active_detail = obj.details.filter(status=PlanItemStatus.ACTIVE).first()
@@ -84,8 +88,11 @@ class PlanItemShortSerializer(serializers.ModelSerializer):
         if detail:
             portal_cost = detail.fund_cost + detail.inner_cost
 
-        active_bcs = getattr(obj, 'active_budget_costs_prefetched', [])
-        if not active_bcs:
+        if not obj.is_active:
+            active_bcs = getattr(obj, 'archived_budget_costs_prefetched', [])
+        else:
+            active_bcs = getattr(obj, 'active_budget_costs_prefetched', None)
+        if active_bcs is None:
             active_bcs = obj.budget_costs.filter(status=PlanItemStatus.ACTIVE)
 
         budget_cost = sum(Decimal(str(bc.cost)) for bc in active_bcs) if active_bcs else Decimal('0.00')
@@ -99,7 +106,10 @@ class PlanItemShortSerializer(serializers.ModelSerializer):
         # позицию плана. detail передаём через context — он один и тот же для
         # всех строк бюджета ЭТОЙ позиции, повторный запрос внутри
         # BudgetCostsForShortItemSerializer.get_full_cost() больше не нужен.
-        active_budgets = getattr(obj, 'active_budget_costs_prefetched', None)
+        if not obj.is_active:
+            active_budgets = getattr(obj, 'archived_budget_costs_prefetched', [])
+        else:
+            active_budgets = getattr(obj, 'active_budget_costs_prefetched', None)
         if active_budgets is None:
             active_budgets = obj.budget_costs.filter(status=PlanItemStatus.ACTIVE).select_related(
                 'internal_economic_class'
@@ -122,6 +132,8 @@ class PlanItemShortSerializer(serializers.ModelSerializer):
         `matched_budget_costs_prefetched` совпадает с `active_budget_costs_prefetched`,
         поэтому `matched_cost` == `aggregated_cost`.
         """
+        if not obj.is_active:
+            return 0.0
         portal_cost = Decimal('0.00')
         detail = self._get_active_detail(obj)
         if detail:
@@ -140,6 +152,8 @@ class PlanItemShortSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.ListField(child=BudgetCostsForShortItemSerializer()))
     def get_matched_details(self, obj):
         """Строки бюджета, подходящие под активный фильтр — см. get_matched_cost."""
+        if not obj.is_active:
+            return []
         matched_budgets = getattr(obj, 'matched_budget_costs_prefetched', None)
         if matched_budgets is None:
             matched_budgets = getattr(obj, 'active_budget_costs_prefetched', None)
@@ -202,6 +216,7 @@ class PlanItemFullSerializer(serializers.ModelSerializer):
     aggregated_cost = serializers.SerializerMethodField()
     economic_details = serializers.SerializerMethodField()
     buyer_detail = serializers.SerializerMethodField()
+    beneficiary_departments = serializers.SerializerMethodField()
 
 
     class Meta:
@@ -209,13 +224,28 @@ class PlanItemFullSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'plan_purchase', 'num', 'is_public', 'is_active', 'created_at', 'updated_at',
             'title', 'okrb', 'okrb_title', 'type', 'val_unit', 'val_amount', 'procedure_months', 'is_by_organizator',
-            'buyer_detail', 'aggregated_cost', 'economic_details',
+            'buyer_detail', 'beneficiary_departments', 'aggregated_cost', 'economic_details',
         ]
 
     def _get_active_detail(self, obj):
+        if not obj.is_active:
+            archived = obj.archived_plan_details_prefetched
+            return archived[0] if archived else None
         if not hasattr(obj, '_cached_active_detail'):
             obj._cached_active_detail = obj.details.filter(status=PlanItemStatus.ACTIVE).first()
         return obj._cached_active_detail
+
+    def _get_budget_costs(self, obj):
+        if not obj.is_active:
+            return obj.archived_budget_costs_prefetched
+        if not hasattr(obj, '_cached_budget_costs'):
+            obj._cached_budget_costs = list(
+                obj.budget_costs.filter(status=PlanItemStatus.ACTIVE).select_related(
+                    'internal_economic_class', 'functional_class', 'economic_class',
+                    'program_class',
+                ),
+            )
+        return obj._cached_budget_costs
 
     @extend_schema_field(serializers.CharField())
     def get_title(self, obj):
@@ -263,6 +293,13 @@ class PlanItemFullSerializer(serializers.ModelSerializer):
         ob = detail.buyer if detail else None
         return BuyerSerializer(ob).data if ob else None
 
+    @extend_schema_field(DepartmentSerializer(many=True))
+    def get_beneficiary_departments(self, obj):
+        detail = self._get_active_detail(obj)
+        if detail is None:
+            return []
+        return DepartmentSerializer(detail.beneficiary_departments.all(), many=True).data
+
     @extend_schema_field(CostDetailResponseSchema)
     def get_aggregated_cost(self, obj):
         budget_cost, fund_cost, inner_cost =  Decimal('0.00'), Decimal('0.00'), Decimal('0.00')
@@ -272,7 +309,7 @@ class PlanItemFullSerializer(serializers.ModelSerializer):
             fund_cost = detail.fund_cost
             inner_cost = detail.inner_cost
 
-        active_bcs = obj.budget_costs.filter(status=PlanItemStatus.ACTIVE)
+        active_bcs = self._get_budget_costs(obj)
         if active_bcs:
             budget_cost = sum(Decimal(str(bc.cost)) for bc in active_bcs)
 
@@ -290,11 +327,10 @@ class PlanItemFullSerializer(serializers.ModelSerializer):
         # Та же оптимизация, что в PlanItemShortSerializer (см. CurrentStatus.md Этап 4.6) —
         # здесь объект один (карточка позиции), но нет смысла заново запрашивать details
         # на каждую строку бюджета, когда они все про одну и ту же активную деталь позиции.
-        active_budgets = obj.budget_costs.filter(status=PlanItemStatus.ACTIVE).select_related(
-            'internal_economic_class', 'functional_class', 'economic_class', 'program_class'
-        )
+        active_budgets = self._get_budget_costs(obj)
         detail = self._get_active_detail(obj)
         context = {**self.context, 'plan_item_detail': detail}
+        context['show_archived_funding'] = not obj.is_active
         return BudgetCostsForItemSerializer(active_budgets, many=True, context=context).data
 
 
