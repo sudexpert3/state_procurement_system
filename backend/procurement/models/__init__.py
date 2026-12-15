@@ -24,6 +24,7 @@ from .articleQuarterlyAllocation import ArticleQuarterlyAllocation
 from .departmentArticleLimit import DepartmentArticleLimit
 from .customCategory import CustomCategory
 from .planItemHistoryEvent import PlanItemHistoryEvent, PlanItemHistoryEventType
+from .plan_item_change import PlanItemChange
 
 
 # Явное определение экспортируемых моделей для линтеров и архитектурной чистоты
@@ -59,4 +60,5 @@ __all__ = [
     'CustomCategory',
     'PlanItemHistoryEvent',
     'PlanItemHistoryEventType',
+    'PlanItemChange',
 ]

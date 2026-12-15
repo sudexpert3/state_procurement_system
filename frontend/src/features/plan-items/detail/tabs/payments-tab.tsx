@@ -1,5 +1,5 @@
 import type { ColumnDef } from "@tanstack/react-table";
-import type { TreasuryPayment } from "@/shared/api/schema";
+import type { PlanItemFull, TreasuryPayment } from "@/shared/api/schema";
 
 import { useCallback, useMemo, useState } from "react";
 
@@ -7,7 +7,7 @@ import { PencilIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { QuarterlyFinanceTable } from "@/services/contracts";
-import { PaymentForm } from "@/services/payments";
+import { invalidateContractPayments, PaymentForm } from "@/services/payments";
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
 import { DataTable } from "@/shared/components/data-table/data-table";
@@ -76,9 +76,9 @@ const columns = (
 // ContractsTab (0/1/>1, общий хук/кэш — см. contract-picker). Для выбранного
 // договора — его платежи (режим формы с зафиксированным договором) и
 // квартальный план/факт (переиспользован из services/contracts).
-export const PaymentsTab = ({ planItemId }: { planItemId: number }) => {
+export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
   const { contracts, isLoading, selectedContract, setSelectedId } =
-    usePlanItemContracts(planItemId);
+    usePlanItemContracts(plan.id);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<TreasuryPayment | null>(null);
@@ -110,6 +110,7 @@ export const PaymentsTab = ({ planItemId }: { planItemId: number }) => {
           onSuccess: () => {
             setDeletingId(null);
             invalidatePayments();
+            invalidateContractPayments();
             toast.success("Платёж удалён");
           },
           onError: () => {
@@ -174,7 +175,11 @@ export const PaymentsTab = ({ planItemId }: { planItemId: number }) => {
                   <p className="mb-2 text-sm font-medium">
                     Квартальный план/факт
                   </p>
-                  <QuarterlyFinanceTable contractId={selectedContract.id} />
+                  <QuarterlyFinanceTable
+                    key={selectedContract.id}
+                    contract={selectedContract}
+                    plan={plan}
+                  />
                 </div>
               </div>
             )}
@@ -183,6 +188,7 @@ export const PaymentsTab = ({ planItemId }: { planItemId: number }) => {
               open={drawerOpen}
               item={editingItem}
               fixedContract={selectedContract ?? undefined}
+              plan={plan}
               onClose={() => setDrawerOpen(false)}
               onSuccess={invalidatePayments}
             />

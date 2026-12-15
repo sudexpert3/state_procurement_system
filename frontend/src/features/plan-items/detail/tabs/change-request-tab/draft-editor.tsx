@@ -1,3 +1,5 @@
+import type { ApiSchemas } from "@/shared/api/schema";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2Icon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
@@ -13,16 +15,27 @@ import { Input } from "@/shared/components/ui/input";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
-const invalidateDraftQueries = () => {
+const invalidatePlanQueries = () => {
   queryClient.invalidateQueries({
     queryKey: ["get", "/api/plan_items_details/"],
   });
   queryClient.invalidateQueries({ queryKey: ["get", "/api/budget_costs/"] });
   queryClient.invalidateQueries({ queryKey: ["get", "/api/plan_shares/"] });
+  queryClient.invalidateQueries({ queryKey: ["get", "/api/plan_items/{id}/"] });
+  queryClient.invalidateQueries({ queryKey: ["get", "/api/plan_items/"] });
+  queryClient.invalidateQueries({
+    queryKey: ["get", "/api/plan_items/{id}/data-changes/"],
+  });
 };
 
 const detailSchema = z.object({
   title: z.string().min(1, "Укажите наименование"),
+  okrb: z.string().min(1, "Укажите код ОКРБ"),
+  val_type: z.string(),
+  type: z.enum(["job", "product"]),
+  unp_budget: z.string(),
+  procedure_months: z.array(z.number().int().min(1).max(12)),
+  is_by_organizator: z.boolean(),
   val_amount: z.coerce.number<number>().min(0, "Не может быть отрицательным"),
   fund_cost: z.coerce.number<number>().min(0, "Не может быть отрицательным"),
   inner_cost: z.coerce.number<number>().min(0, "Не может быть отрицательным"),
@@ -30,12 +43,14 @@ const detailSchema = z.object({
 
 type DetailFormValues = z.output<typeof detailSchema>;
 
-const DetailDraftForm = ({
+const DetailForm = ({
   detailId,
   defaultValues,
+  isDraft,
 }: {
   detailId: number;
   defaultValues: DetailFormValues;
+  isDraft: boolean;
 }) => {
   const mutation = rqClient.useMutation(
     "patch",
@@ -53,6 +68,12 @@ const DetailDraftForm = ({
         params: { path: { id: detailId } },
         body: {
           title: values.title,
+          okrb: values.okrb,
+          ...(values.val_type ? { val_type: values.val_type } : {}),
+          ...(values.unp_budget ? { unp_budget: values.unp_budget } : {}),
+          type: values.type,
+          procedure_months: values.procedure_months,
+          is_by_organizator: values.is_by_organizator,
           val_amount: String(values.val_amount),
           fund_cost: String(values.fund_cost),
           inner_cost: String(values.inner_cost),
@@ -60,11 +81,11 @@ const DetailDraftForm = ({
       },
       {
         onSuccess: () => {
-          invalidateDraftQueries();
-          toast.success("Черновик сохранён");
+          invalidatePlanQueries();
+          toast.success(isDraft ? "Черновик сохранён" : "Позиция сохранена");
         },
         onError: (error) =>
-          handleHttpError(error, "Не удалось сохранить черновик", true),
+          handleHttpError(error, "Не удалось сохранить позицию", true),
       },
     );
   });
@@ -74,6 +95,34 @@ const DetailDraftForm = ({
       onSubmit={submit}
       className="grid grid-cols-1 gap-4 px-2 py-4 md:grid-cols-4">
       <Controller
+        name="type"
+        control={control}
+        render={({ field }) => (
+          <Field>
+            <FieldLabel htmlFor={`type-${detailId}`}>
+              Вид предмета закупки
+            </FieldLabel>
+            <select
+              {...field}
+              id={`type-${detailId}`}
+              className="border-input bg-background h-8 rounded-md border px-2 text-sm">
+              <option value="product">Товар</option>
+              <option value="job">Работа или услуга</option>
+            </select>
+          </Field>
+        )}
+      />
+      <Controller
+        name="unp_budget"
+        control={control}
+        render={({ field }) => (
+          <Field>
+            <FieldLabel htmlFor={`unp-${detailId}`}>УНП организации</FieldLabel>
+            <Input {...field} id={`unp-${detailId}`} />
+          </Field>
+        )}
+      />
+      <Controller
         name="title"
         control={control}
         render={({ field, fieldState }) => (
@@ -81,6 +130,27 @@ const DetailDraftForm = ({
             <FieldLabel>Наименование предмета закупки</FieldLabel>
             <Input {...field} aria-invalid={fieldState.invalid} />
             {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+          </Field>
+        )}
+      />
+      <Controller
+        name="okrb"
+        control={control}
+        render={({ field, fieldState }) => (
+          <Field data-invalid={fieldState.invalid}>
+            <FieldLabel>Код ОКРБ</FieldLabel>
+            <Input {...field} aria-invalid={fieldState.invalid} />
+            {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+          </Field>
+        )}
+      />
+      <Controller
+        name="val_type"
+        control={control}
+        render={({ field }) => (
+          <Field>
+            <FieldLabel>Код единицы измерения</FieldLabel>
+            <Input {...field} />
           </Field>
         )}
       />
@@ -132,59 +202,186 @@ const DetailDraftForm = ({
           </Field>
         )}
       />
+      <Controller
+        name="procedure_months"
+        control={control}
+        render={({ field }) => (
+          <fieldset className="md:col-span-4">
+            <legend className="mb-2 text-sm font-medium">
+              Месяцы проведения закупки
+            </legend>
+            <div className="flex flex-wrap gap-3">
+              {Array.from({ length: 12 }, (_, index) => index + 1).map(
+                (month) => (
+                  <label
+                    key={month}
+                    className="flex items-center gap-1 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={field.value.includes(month)}
+                      onChange={(event) =>
+                        field.onChange(
+                          event.target.checked
+                            ? [...field.value, month]
+                            : field.value.filter((value) => value !== month),
+                        )
+                      }
+                    />
+                    {month}
+                  </label>
+                ),
+              )}
+            </div>
+          </fieldset>
+        )}
+      />
+      <Controller
+        name="is_by_organizator"
+        control={control}
+        render={({ field }) => (
+          <label className="flex items-center gap-2 text-sm md:col-span-4">
+            <input
+              type="checkbox"
+              checked={field.value}
+              onChange={(event) => field.onChange(event.target.checked)}
+            />
+            Закупку проводит организатор
+          </label>
+        )}
+      />
       <div className="flex items-end md:col-span-4">
         <Button type="submit" disabled={mutation.isPending}>
           {mutation.isPending && (
             <Loader2Icon size={16} className="animate-spin" />
           )}
-          Сохранить черновик
+          {isDraft ? "Сохранить черновик" : "Сохранить позицию"}
         </Button>
       </div>
     </form>
   );
 };
 
+const codeFields = [
+  ["functional_class", "Функциональный код"],
+  ["economic_class", "Статья ЭКР"],
+  ["program_class", "Программный код"],
+] as const;
+
+type CodeField = (typeof codeFields)[number][0];
+type CodeOptions = Record<CodeField, { id: number; code_api: string }[]>;
+
 const BudgetCostRow = ({
-  id,
-  year,
-  cost,
+  row,
+  codes,
 }: {
-  id: number;
-  year: number;
-  cost: string;
+  row: ApiSchemas["BudgetCosts"];
+  codes: CodeOptions;
 }) => {
   const mutation = rqClient.useMutation("patch", "/api/budget_costs/{id}/");
 
-  const handleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
-    const next = event.target.value;
-    if (next === cost) return;
+  const save = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const year = Number(form.get("year"));
+    const cost = String(form.get("cost"));
+    const department_code = String(form.get("department_code")).trim() || null;
+    const budget_code = Number(form.get("budget_code"));
+    const classifications = Object.fromEntries(
+      codeFields.map(([key]) => {
+        const selected = form.get(key);
+        return [key, selected ? Number(selected) : null];
+      }),
+    );
 
     mutation.mutate(
-      { params: { path: { id } }, body: { cost: next } },
+      {
+        params: { path: { id: row.id } },
+        body: { cost, year, department_code, budget_code, ...classifications },
+      },
       {
         onSuccess: () => {
-          invalidateDraftQueries();
-          toast.success(`Сумма за ${year} год сохранена`);
+          invalidatePlanQueries();
+          toast.success(`Финансирование за ${year} год сохранено`);
         },
         onError: (error) =>
-          handleHttpError(error, "Не удалось сохранить сумму", true),
+          handleHttpError(error, "Не удалось сохранить финансирование", true),
       },
     );
   };
 
   return (
-    <div className="flex items-center gap-4">
-      <span className="w-20 text-sm">{year} год</span>
-      <Input
-        type="number"
-        step="0.01"
-        min={0}
-        defaultValue={cost}
-        onBlur={handleBlur}
-        disabled={mutation.isPending}
-        className="max-w-48"
-      />
-    </div>
+    <form
+      onSubmit={save}
+      className="grid items-end gap-3 rounded-md border p-3 sm:grid-cols-2 lg:grid-cols-3">
+      <Field>
+        <FieldLabel htmlFor={`year-${row.id}`}>Год финансирования</FieldLabel>
+        <Input
+          id={`year-${row.id}`}
+          name="year"
+          type="number"
+          min={1}
+          required
+          defaultValue={row.year}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`budget-${row.id}`}>Код бюджета</FieldLabel>
+        <Input
+          id={`budget-${row.id}`}
+          name="budget_code"
+          type="number"
+          required
+          defaultValue={row.budget_code}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`department-${row.id}`}>
+          Ведомственный код
+        </FieldLabel>
+        <Input
+          id={`department-${row.id}`}
+          name="department_code"
+          defaultValue={row.department_code ?? ""}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`cost-${row.id}`}>Сумма, BYN</FieldLabel>
+        <Input
+          id={`cost-${row.id}`}
+          name="cost"
+          type="number"
+          step="0.01"
+          min={0}
+          required
+          defaultValue={row.cost}
+        />
+      </Field>
+      {codeFields.map(([key, label]) => (
+        <Field key={key}>
+          <FieldLabel htmlFor={`${key}-${row.id}`}>{label}</FieldLabel>
+          <select
+            className="border-input bg-background h-8 rounded-md border px-2 text-sm"
+            id={`${key}-${row.id}`}
+            name={key}
+            defaultValue={row[key] ?? ""}>
+            <option value="">Не указан</option>
+            {row[key] && !codes[key].some(({ id }) => id === row[key]) && (
+              <option value={row[key]}>
+                {row[`${key}_code_api`] ?? `#${row[key]}`}
+              </option>
+            )}
+            {codes[key].map(({ id, code_api }) => (
+              <option key={id} value={id}>
+                {code_api}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ))}
+      <Button type="submit" variant="outline" disabled={mutation.isPending}>
+        Сохранить строку
+      </Button>
+    </form>
   );
 };
 
@@ -207,7 +404,7 @@ const PlanShareRow = ({
       { params: { path: { id } }, body: { shared_cost: next } },
       {
         onSuccess: () => {
-          invalidateDraftQueries();
+          invalidatePlanQueries();
           toast.success(`Сумма для «${departmentName}» сохранена`);
         },
         onError: (error) =>
@@ -232,23 +429,49 @@ const PlanShareRow = ({
   );
 };
 
-type Props = {
-  changeRequestId: number;
-};
+type Props =
+  | { changeRequestId: number; planItemId?: never; showDistribution?: boolean }
+  | { planItemId: number; changeRequestId?: never; showDistribution?: never };
 
-export const DraftEditor = ({ changeRequestId }: Props) => {
+export const PlanDataEditor = ({
+  changeRequestId,
+  planItemId,
+  showDistribution,
+}: Props) => {
+  const isDraft = changeRequestId !== undefined;
+  const query = isDraft
+    ? { change_request: changeRequestId, status: "DRAFT" as const }
+    : { plan_item: planItemId, status: "ACTIVE" as const };
   const detailQuery = rqClient.useQuery("get", "/api/plan_items_details/", {
-    params: { query: { change_request: changeRequestId, status: "DRAFT" } },
+    params: { query },
   });
   const budgetCostsQuery = rqClient.useQuery("get", "/api/budget_costs/", {
-    params: { query: { change_request: changeRequestId, status: "DRAFT" } },
+    params: { query },
   });
-  const planSharesQuery = rqClient.useQuery("get", "/api/plan_shares/", {
-    params: { query: { change_request: changeRequestId, status: "DRAFT" } },
-  });
-  const departmentsQuery = rqClient.useQuery("get", "/api/departments/", {
-    params: { query: { is_active: true } },
-  });
+  const functionalCodes = rqClient.useQuery("get", "/api/functional_code/", {});
+  const economicCodes = rqClient.useQuery("get", "/api/economic_code/", {});
+  const programCodes = rqClient.useQuery("get", "/api/program_code/", {});
+  const codes: CodeOptions = {
+    functional_class: functionalCodes.data ?? [],
+    economic_class: economicCodes.data ?? [],
+    program_class: programCodes.data ?? [],
+  };
+  const planSharesQuery = rqClient.useQuery(
+    "get",
+    "/api/plan_shares/",
+    {
+      params: { query: { change_request: changeRequestId, status: "DRAFT" } },
+    },
+    { enabled: !!showDistribution },
+  );
+  const departmentsQuery = rqClient.useQuery(
+    "get",
+    "/api/departments/",
+    {
+      params: { query: { is_active: true } },
+    },
+    { enabled: !!showDistribution },
+  );
 
   const departmentNameById = new Map<number, string>();
   const collectNames = (
@@ -281,18 +504,34 @@ export const DraftEditor = ({ changeRequestId }: Props) => {
   if (!detail) {
     return (
       <p className="text-muted-foreground text-sm">
-        Черновик не найден — возможно, заявка уже отправлена на проверку.
+        {isDraft
+          ? "Черновик недоступен для редактирования."
+          : "Действующая версия позиции не найдена."}
       </p>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <SectionCard title="Предмет закупки (черновик)">
-        <DetailDraftForm
+      <SectionCard title="Предмет закупки">
+        <DetailForm
           detailId={detail.id}
+          isDraft={isDraft}
           defaultValues={{
             title: detail.title ?? "",
+            okrb: detail.okrb ?? "",
+            val_type: detail.val_type ?? "",
+            type: detail.type ?? "product",
+            unp_budget: detail.unp_budget ?? "",
+            procedure_months: Array.isArray(detail.procedure_months)
+              ? detail.procedure_months
+                  .map(Number)
+                  .filter(
+                    (month) =>
+                      Number.isInteger(month) && month >= 1 && month <= 12,
+                  )
+              : [],
+            is_by_organizator: detail.is_by_organizator ?? false,
             val_amount: Number(detail.val_amount ?? 0),
             fund_cost: Number(detail.fund_cost ?? 0),
             inner_cost: Number(detail.inner_cost ?? 0),
@@ -300,15 +539,14 @@ export const DraftEditor = ({ changeRequestId }: Props) => {
         />
       </SectionCard>
 
-      <SectionCard title="Финансирование по годам (черновик)">
+      <SectionCard title="Финансирование по годам">
         <div className="flex flex-col gap-3 px-2 py-4">
           {budgetCostsQuery.data?.results.length ? (
             budgetCostsQuery.data.results.map((row) => (
               <BudgetCostRow
-                key={row.id}
-                id={row.id}
-                year={row.year ?? 0}
-                cost={row.cost ?? "0"}
+                key={`${row.id}:${row.year}:${row.cost}:${row.functional_class}:${row.economic_class}:${row.program_class}`}
+                row={row}
+                codes={codes}
               />
             ))
           ) : (
@@ -317,31 +555,29 @@ export const DraftEditor = ({ changeRequestId }: Props) => {
         </div>
       </SectionCard>
 
-      <SectionCard title="Распределение по подразделениям (черновик)">
-        <div className="flex flex-col gap-3 px-2 py-4">
-          {planSharesQuery.data?.results.length ? (
-            planSharesQuery.data.results.map((row) => (
-              <PlanShareRow
-                key={row.id}
-                id={row.id}
-                departmentName={
-                  departmentNameById.get(row.department) ?? `#${row.department}`
-                }
-                sharedCost={row.shared_cost ?? "0"}
-              />
-            ))
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              Лимит ещё не распределён по подразделениям
-            </p>
-          )}
-        </div>
-      </SectionCard>
-
-      <p className="text-muted-foreground text-sm">
-        Изменения сохраняются по каждому полю отдельно (при потере фокуса).
-        Когда всё готово — отправьте заявку на проверку кнопкой ниже.
-      </p>
+      {showDistribution && (
+        <SectionCard title="Распределение по подразделениям (черновик)">
+          <div className="flex flex-col gap-3 px-2 py-4">
+            {planSharesQuery.data?.results.length ? (
+              planSharesQuery.data.results.map((row) => (
+                <PlanShareRow
+                  key={row.id}
+                  id={row.id}
+                  departmentName={
+                    departmentNameById.get(row.department) ??
+                    `#${row.department}`
+                  }
+                  sharedCost={row.shared_cost ?? "0"}
+                />
+              ))
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                Лимит ещё не распределён по подразделениям
+              </p>
+            )}
+          </div>
+        </SectionCard>
+      )}
     </div>
   );
 };

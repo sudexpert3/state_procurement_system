@@ -123,7 +123,7 @@ class TreasuryPayment(models.Model):
             if self.pk:
                 query = query.exclude(pk=self.pk)
 
-            paid = query.filter(kind__is_refund=False).aggregate(models.Sum('amount'))['amount__sum'] or 0
+            paid = query.exclude(kind__is_refund=True).aggregate(models.Sum('amount'))['amount__sum'] or 0
             refunded = query.filter(kind__is_refund=True).aggregate(models.Sum('amount'))['amount__sum'] or 0
             already_paid = paid - refunded
 
@@ -172,16 +172,40 @@ class TreasuryPayment(models.Model):
             self.quarter = QuarterTypes.Q4
 
         with transaction.atomic():
+            previous_period = (
+                TreasuryPayment.objects.filter(pk=self.pk)
+                .values_list('contract_id', 'quarter', 'payment_year')
+                .first()
+                if self.pk else None
+            )
             super().save(*args, **kwargs)
             # Этап 4.3: автоматический пересчёт факта квартального плана договора по
             # платёжкам — только "сводную" (без разбивки по строке/подразделению,
             # contract_item=None) запись, не трогая исторические contract_item-записи,
             # перенесённые при переносе rd26.xlsx. В одной транзакции с платежом — чтобы
             # ошибка пересчёта (напр. превышение суммы договора) откатила и сам платёж.
+            current_period = (self.contract_id, self.quarter, self.payment_year)
+            if previous_period and previous_period[0] and previous_period != current_period:
+                _recompute_contract_quarter_actual(*previous_period)
             if self.contract_id:
-                _recompute_contract_quarter_actual(self.contract, self.quarter, self.payment_year)
+                _recompute_contract_quarter_actual(*current_period)
 
-def _recompute_contract_quarter_actual(contract, quarter, year):
+def get_contract_quarter_actual(contract_id, quarter, year):
+    payments = TreasuryPayment.objects.filter(
+        contract_id=contract_id, quarter=quarter, payment_year=year,
+    )
+    return payments.aggregate(
+        total=models.Sum(
+            models.Case(
+                models.When(kind__is_refund=True, then=-models.F('amount')),
+                default=models.F('amount'),
+            ),
+            default=Decimal('0'),
+        ),
+    )['total']
+
+
+def _recompute_contract_quarter_actual(contract_id, quarter, year):
     """Пересчитывает "сводную" (contract_item=None — весь договор целиком, без разбивки по
     подразделению) запись ContractQuarterlyFinance по факту из TreasuryPayment (нетто, с
     учётом KindOfPayment.is_refund). Не трогает contract_item-записи, созданные при переносе
@@ -197,24 +221,20 @@ def _recompute_contract_quarter_actual(contract, quarter, year):
     новую не создаём."""
     from .contractQuarterlyFinance import ContractQuarterlyFinance
     has_breakdown = ContractQuarterlyFinance.objects.filter(
-        contract=contract, contract_item__isnull=False, quarter=quarter, year=year,
+        contract_id=contract_id, contract_item__isnull=False, quarter=quarter, year=year,
     ).exists()
     if has_breakdown:
         ContractQuarterlyFinance.objects.filter(
-            contract=contract, contract_item__isnull=True, quarter=quarter, year=year,
+            contract_id=contract_id, contract_item__isnull=True, quarter=quarter, year=year,
+            economic_class__isnull=True, internal_economic_class__isnull=True, planned_cost=0,
         ).delete()
         return
 
-    paid = TreasuryPayment.objects.filter(
-        contract=contract, quarter=quarter, payment_year=year, kind__is_refund=False,
-    ).aggregate(s=models.Sum('amount'))['s'] or Decimal('0')
-    refunded = TreasuryPayment.objects.filter(
-        contract=contract, quarter=quarter, payment_year=year, kind__is_refund=True,
-    ).aggregate(s=models.Sum('amount'))['s'] or Decimal('0')
-    net = paid - refunded
+    net = get_contract_quarter_actual(contract_id, quarter, year)
 
     cqf = ContractQuarterlyFinance.objects.filter(
-        contract=contract, contract_item__isnull=True, quarter=quarter, year=year,
+        contract_id=contract_id, contract_item__isnull=True, quarter=quarter, year=year,
+        economic_class__isnull=True, internal_economic_class__isnull=True,
     ).first()
     if cqf:
         if cqf.actual_cost != net:
@@ -222,8 +242,8 @@ def _recompute_contract_quarter_actual(contract, quarter, year):
             cqf.save(update_fields=['actual_cost'])
     elif net:
         ContractQuarterlyFinance.objects.create(
-            contract=contract, contract_item=None, quarter=quarter, year=year,
-            planned_cost=net, actual_cost=net,
+            contract_id=contract_id, contract_item=None, quarter=quarter, year=year,
+            actual_cost=net,
         )
 
 
@@ -232,4 +252,4 @@ def _on_treasury_payment_deleted(sender, instance, **kwargs):
     """Удаление платёжки тоже должно уменьшить пересчитанный факт — иначе он "зависнет"
     задвоенным после удаления ошибочно введённого платежа."""
     if instance.contract_id:
-        _recompute_contract_quarter_actual(instance.contract, instance.quarter, instance.payment_year)
+        _recompute_contract_quarter_actual(instance.contract_id, instance.quarter, instance.payment_year)

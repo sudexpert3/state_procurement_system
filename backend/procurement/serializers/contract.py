@@ -1,3 +1,6 @@
+from decimal import Decimal
+
+from django.db import transaction
 from rest_framework import serializers
 from core.choices import PlanItemStatus
 from ..models import Contract, ContractItem
@@ -8,6 +11,7 @@ from procurement.serializers.department import DepartmentSerializer
 from procurement.serializers.externalEconomicCode import ExternalEconomicCodeSerializer
 from procurement.serializers.functionalCode import FunctionalCodeSerializer
 from procurement.serializers.internalEconomicClassifier import InternalEconomicClassifierSerializer
+from procurement.services.contract_specification import preserve_quarterly_finance
 
 
 class ContractItemSerializer(serializers.ModelSerializer):
@@ -55,6 +59,21 @@ class ContractItemSerializer(serializers.ModelSerializer):
         )
 
 
+class ContractSpecificationLineSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(min_value=1, required=False)
+
+    class Meta:
+        model = ContractItem
+        fields = ['id', 'plan_share', 'title', 'contract_amount', 'contract_cost']
+        extra_kwargs = {'plan_share': {'required': True}}
+
+    def validate(self, attrs):
+        required_fields = {'plan_share', 'contract_amount', 'contract_cost'}
+        if required_fields - attrs.keys():
+            raise serializers.ValidationError('Укажите долю финансирования, количество и сумму.')
+        return attrs
+
+
 class ContractSerializer(serializers.ModelSerializer):
     """Единый зарегистрированный договор ГКСЭ (Шапка + Аналитика)"""
     # Вложенное отображение объектов для удобства фронтенда в двухпанельном интерфейсе
@@ -66,6 +85,10 @@ class ContractSerializer(serializers.ModelSerializer):
     # (у TreasuryPayment.contract related_name='treasury_payments', а не 'payments' —
     # поэтому source указан явно)
     items = ContractItemSerializer(many=True, read_only=True)
+    specification = ContractSpecificationLineSerializer(many=True, required=False, write_only=True)
+    removed_specification_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, write_only=True,
+    )
     payments = TreasuryPaymentSerializer(source='treasury_payments', many=True, read_only=True)
 
     # ⚠️ КРИТИЧНО ДЛЯ АВТОТИПИЗАЦИИ: Явно указываем drf-spectacular типы динамических свойств @property
@@ -83,7 +106,9 @@ class ContractSerializer(serializers.ModelSerializer):
             'is_registered_in_treasury', 'payment_terms', 'planned_delivery_date',
             'notice', 'fixed_assets_plan_item', 'procurement_method_detail',
             'procurement_method_detail_info', 'construction_type', 'created_at',
-            'items', 'payments', 'days_remaining', 'is_urgent_warning', 'quarterly_finance'
+            'items', 'specification', 'removed_specification_ids', 'payments',
+            'days_remaining', 'is_urgent_warning',
+            'quarterly_finance',
         ]
 
     def validate_parent_contract(self, parent):
@@ -92,6 +117,108 @@ class ContractSerializer(serializers.ModelSerializer):
                 "Дополнительное соглашение не может ссылаться на себя.",
             )
         return parent
+
+    def _save_specification(self, contract, lines, removed_ids):
+        if not lines and not removed_ids:
+            return
+        existing = {
+            item.pk: item for item in contract.items.select_related('plan_share__budget_cost')
+        }
+        updates = [line['id'] for line in lines if 'id' in line]
+        removed = set(removed_ids)
+        if (
+            set(updates + removed_ids) - existing.keys()
+            or len(set(updates)) != len(updates)
+            or set(updates) & removed
+        ):
+            raise serializers.ValidationError({
+                'specification': 'Обновите карточку. Некоторые строки изменились или отсутствуют.',
+            })
+
+        detached = removed.copy()
+        for line in lines:
+            current = existing.get(line.get('id'))
+            share = line['plan_share']
+            budget = share.budget_cost
+            if (
+                (current is None or share.pk != current.plan_share_id)
+                and (
+                    share.status != PlanItemStatus.ACTIVE
+                    or budget.status != PlanItemStatus.ACTIVE
+                    or not contract.plan_item_id
+                    or budget.plan_item_id != contract.plan_item_id
+                )
+            ):
+                raise serializers.ValidationError({
+                    'specification': 'Выберите действующую долю финансирования по пункту этого договора.',
+                })
+            if line['contract_amount'] < 0 and (
+                current is None or current.contract_amount != line['contract_amount']
+            ):
+                raise serializers.ValidationError({'specification': 'Количество не может быть отрицательным.'})
+            if line['contract_cost'] < Decimal('0.01') and (
+                current is None or current.contract_cost != line['contract_cost']
+            ):
+                raise serializers.ValidationError({'specification': 'Сумма строки должна быть больше нуля.'})
+            if current and share.pk != current.plan_share_id:
+                previous = current.plan_share.budget_cost
+                if (
+                    (current.year, previous.economic_class_id, previous.internal_economic_class_id)
+                    != (budget.year, budget.economic_class_id, budget.internal_economic_class_id)
+                ):
+                    detached.add(current.pk)
+
+        old_cost = sum(item.contract_cost for item in existing.values())
+        replaced = removed | set(updates)
+        new_cost = (
+            old_cost - sum(existing[pk].contract_cost for pk in replaced)
+            + sum(line['contract_cost'] for line in lines)
+        )
+        if new_cost > contract.total_cost and new_cost > old_cost:
+            raise serializers.ValidationError({
+                'specification': 'Сумма строк спецификации превышает сумму договора.',
+            })
+
+        if detached:
+            preserve_quarterly_finance(contract, detached)
+        if removed:
+            contract.items.filter(pk__in=removed).delete()
+        for line in lines:
+            line_id = line.pop('id', None)
+            share = line['plan_share']
+            if line_id is None:
+                if 'title' not in line:
+                    detail = share.budget_cost.plan_item.details.filter(
+                        status=PlanItemStatus.ACTIVE,
+                    ).first()
+                    if detail:
+                        line['title'] = detail.title[:2048]
+                ContractItem.objects.create(contract=contract, year=share.budget_cost.year, **line)
+            else:
+                item = existing[line_id]
+                if share.pk != item.plan_share_id:
+                    item.year = share.budget_cost.year
+                for field, value in line.items():
+                    setattr(item, field, value)
+                item.save()
+
+    @transaction.atomic
+    def create(self, validated_data):
+        lines = validated_data.pop('specification', [])
+        removed = validated_data.pop('removed_specification_ids', [])
+        contract = super().create(validated_data)
+        self._save_specification(contract, lines, removed)
+        return contract
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        lines = validated_data.pop('specification', [])
+        removed = validated_data.pop('removed_specification_ids', [])
+        if lines or removed:
+            instance = Contract.objects.select_for_update().get(pk=instance.pk)
+        contract = super().update(instance, validated_data)
+        self._save_specification(contract, lines, removed)
+        return contract
 
     def get_quarterly_finance(self, obj) -> list:
         return obj.get_quarterly_finance()

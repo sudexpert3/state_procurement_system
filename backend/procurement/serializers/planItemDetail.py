@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.db import transaction
 from core.choices import PlanItemStatus
 from procurement.models import PlanItemDetail, OkrbProduct, UnitOfMeasurement
+from procurement.services.plan_item_changes import update_from_api
 from .buyer import BuyerSerializer
 
 
@@ -25,6 +26,20 @@ class PlanItemDetailSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        request = self.context.get('request')
+        if request is not None:
+            if 'okrb' in validated_data and validated_data['okrb'] != instance.okrb:
+                product = OkrbProduct.objects.filter(code=validated_data['okrb']).first()
+                validated_data['okrb_product'] = product
+                if product:
+                    validated_data['okrb_title'] = product.title
+            if 'val_type' in validated_data and validated_data['val_type'] != instance.val_type:
+                validated_data['val_unit'] = UnitOfMeasurement.objects.filter(code=validated_data['val_type']).first()
+            return update_from_api(
+                instance, validated_data, super().update, request,
+                {'buyer', 'beneficiary_departments'},
+                {'created_at', 'changed_at', 'purchases_item_id', 'purchases_id', 'num'},
+            )
         # КРИТИЧНЫЙ БАГ (найден агентом-фронтендом, 2026-11-16): раньше ЛЮБОЙ PATCH —
         # даже не затрагивающий status вовсе (напр. {"buyer": 4}) — принудительно сбрасывал
         # status в DRAFT, потому что `status is None` (поле не передано) тоже попадало в
@@ -58,7 +73,7 @@ class PlanItemDetailSerializer(serializers.ModelSerializer):
 
 class PlanItemDetailImportSerializer(serializers.ModelSerializer):
     """
-    Специализированный сериализатор импорта и версионирования текстовых спецификаций ГПЗ.
+    Сериализатор входных данных текстовых спецификаций ГПЗ.
     Автоматически очищает данные и связывает сырые коды с ведомственными справочниками.
     """
 
@@ -84,13 +99,11 @@ class PlanItemDetailImportSerializer(serializers.ModelSerializer):
             return super().to_internal_value(data)
 
         raw_data = data.copy()
-        original_id = raw_data.pop('id')
+        raw_data.pop('id', None)
 
-        for field in ['num', 'unp_budget', 'title', 'okrb', 'okrb_title', 'type', 'val_type', 'val_currency', ]:
-            if field in raw_data and (raw_data[field] is None or str(raw_data[field]).strip() == ""):
-                raw_data[field] = None
-            else:
-                raw_data[field] = str(raw_data[field]).strip()
+        for field in ['num', 'unp_budget', 'title', 'okrb', 'okrb_title', 'type', 'val_type', 'val_currency']:
+            if field in raw_data and raw_data[field] is not None:
+                raw_data[field] = str(raw_data[field]).strip() or None
 
         # Страхуем входящие числовые поля, если API прислало их в виде текста
         for decimal_field in ['val_amount', 'fund_cost', 'inner_cost']:
@@ -142,105 +155,3 @@ class PlanItemDetailImportSerializer(serializers.ModelSerializer):
                 attrs['procedure_months'] = []
 
         return attrs
-
-    # Поля, которые реально описывают "ту же спецификацию" с портала — расхождение в
-    # любом из них означает новую версию, а не дубль синхронизации. procedure_months
-    # сравнивается отдельно (см. ниже) — порядок элементов в списке не значим.
-    _MUTABLE_FIELDS = (
-        'purchases_item_id', 'purchases_id', 'unp_budget', 'num', 'title', 'okrb', 'okrb_title',
-        'okrb_product', 'type', 'val_amount', 'val_type', 'val_unit', 'fund_cost', 'inner_cost',
-        'val_currency', 'is_by_organizator',
-    )
-
-    def create(self, validated_data):
-        """Версионирование по образцу BudgetCosts (см. serializers/budgetCosts.py, решение
-        2026-10-28): сопоставление по стабильному ключу (plan_item), статус ACTIVE. Если
-        значения совпали — повтор синхронизации, запись не трогаем. Если разошлись — старый
-        снимок в ARCHIVE (неизменным — это и есть история), новый — ACTIVE. buyer и
-        beneficiary_departments — локально проставленные поля (см. import_reestr26.py,
-        портал о них не знает) — переносим на новый снимок, чтобы не терять их при каждой
-        ресинхронизации.
-
-        Было: при расхождении значений создавалась новая запись, но старая ACTIVE не
-        архивировалась — на 2026-10-27 найдено 22 позиции плана с двумя ACTIVE
-        PlanItemDetail одновременно (см. CurrentStatus.md).
-        """
-        plan_item = validated_data.get('plan_item')
-        api_months = validated_data.get('procedure_months') or []
-
-        target_record = PlanItemDetail.objects.filter(
-            plan_item=plan_item, status=PlanItemStatus.ACTIVE,
-        ).first()
-
-        if target_record:
-            changed = sorted(target_record.procedure_months or []) != sorted(api_months)
-            if not changed:
-                changed = any(
-                    field in validated_data and getattr(target_record, field) != validated_data[field]
-                    for field in self._MUTABLE_FIELDS
-                )
-
-            # Сценарий А: полный повтор синхронизации — ничего не изменилось.
-            if not changed:
-                return target_record
-
-            # Сценарий А2: значения разошлись — версионируем.
-            with transaction.atomic():
-                target_record.status = PlanItemStatus.ARCHIVE
-                target_record.save(update_fields=['status', 'changed_at'])
-
-                new_data = dict(validated_data)
-                new_data['status'] = PlanItemStatus.ACTIVE
-                new_data.setdefault('buyer', target_record.buyer)
-                new_record = super().create(new_data)
-                new_record.beneficiary_departments.set(target_record.beneficiary_departments.all())
-
-            return new_record
-
-        # Сценарий Б/В — ротация UPLOAD-пакета или чистка промежуточных черновиков. Это
-        # отдельный (пока не задействованный синхронизацией с порталом) workflow Этапа 2 —
-        # ищем среди НЕактивных записей полное совпадение, как и раньше.
-        existing_pid_qs = PlanItemDetail.objects.filter(
-            plan_item=plan_item,
-            purchases_item_id=validated_data.get('purchases_item_id'),
-            purchases_id=validated_data.get('purchases_id'),
-            unp_budget=validated_data.get('unp_budget'),
-            num=validated_data.get('num'),
-            title=validated_data.get('title'),
-            okrb=validated_data.get('okrb'),
-            val_amount=validated_data.get('val_amount'),
-            val_type=validated_data.get('val_type'),
-            fund_cost=validated_data.get('fund_cost'),
-            inner_cost=validated_data.get('inner_cost'),
-            val_currency=validated_data.get('val_currency'),
-            is_by_organizator=validated_data.get('is_by_organizator'),
-        ).exclude(status=PlanItemStatus.ACTIVE)
-
-        target_record = None
-        for record in existing_pid_qs:
-            if sorted(record.procedure_months or []) == sorted(api_months):
-                target_record = record
-                break
-
-        if target_record and target_record.status == PlanItemStatus.UPLOAD:
-            with transaction.atomic():
-                PlanItemDetail.objects.filter(
-                    plan_item=plan_item,
-                    status=PlanItemStatus.ACTIVE
-                ).update(status=PlanItemStatus.ARCHIVE)
-
-                target_record.status = PlanItemStatus.ACTIVE
-                target_record.save(update_fields=['status', 'changed_at'])
-
-            return target_record
-
-        # Сценарий В: запись найдена в промежуточных черновиках — уводим в архив
-        elif target_record:
-            if target_record.status in [PlanItemStatus.DRAFT, PlanItemStatus.DRAFT_ON_REVIEW,
-                                        PlanItemStatus.DRAFT_APPROVED, PlanItemStatus.DRAFT_REJECTED]:
-                target_record.delete()
-
-        if 'status' not in validated_data:
-            validated_data['status'] = PlanItemStatus.ACTIVE
-
-        return super().create(validated_data)

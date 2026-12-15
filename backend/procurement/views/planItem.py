@@ -11,6 +11,7 @@ from core.choices import PlanItemStatus
 from procurement.models import Purchases, PlanItem, PlanItemDetail, BudgetCosts, Contract, ContractItem
 from procurement.serializers import PlanItemSerializer, PlanItemShortSerializer, PlanItemFullSerializer
 from procurement.serializers.planItemCreate import PlanItemCreateSerializer
+from procurement.serializers.plan_item_change import PlanItemChangeSerializer
 
 
 def _parse_id(raw_value):
@@ -350,6 +351,15 @@ class PlanItemViewSet(viewsets.ModelViewSet):
             return PlanItemShortSerializer
 
         return PlanItemFullSerializer
+
+    @extend_schema(responses=PlanItemChangeSerializer(many=True))
+    @action(detail=True, methods=['get'], url_path='data-changes')
+    def data_changes(self, request, pk=None):
+        changes = self.get_object().data_changes.select_related('author')
+        page = self.paginate_queryset(changes)
+        if page is not None:
+            return self.get_paginated_response(PlanItemChangeSerializer(page, many=True).data)
+        return Response(PlanItemChangeSerializer(changes, many=True).data)
 
     @extend_schema(request=PlanItemCreateSerializer, responses={201: PlanItemSerializer})
     @action(detail=False, methods=['post'], url_path='create-with-financing')

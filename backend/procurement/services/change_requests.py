@@ -65,6 +65,8 @@ def create_change_request(plan_item, kind, reason=''):
         raise ValidationError('Для корректировки лимита от Казначейства используйте create_budget_limit_correction().')
     if kind == ChangeRequestKind.LIMIT_REDISTRIBUTION:
         raise ValidationError('Для перераспределения лимита используйте create_redistribution().')
+    if kind == ChangeRequestKind.PLAN_ITEM_CHANGE and not plan_item.is_public and '-INTERNAL-' in (plan_item.num or ''):
+        raise ValidationError('Внутреннюю позицию можно редактировать напрямую.')
 
     _ensure_no_open_request(plan_item)
 
@@ -271,6 +273,12 @@ def approve(change_request):
             _approve_quarterly_limits(change_request)
         elif change_request.kind == ChangeRequestKind.BUDGET_LIMIT_CORRECTION:
             _approve_article_allocations(change_request)
+        elif change_request.plan_item.is_public and change_request.plan_item.details.filter(
+            status=PlanItemStatus.ACTIVE, purchases_item_id__isnull=False,
+        ).exists():
+            change_request.draft_details.update(status=PlanItemStatus.DRAFT_APPROVED)
+            change_request.draft_budget_costs.update(status=PlanItemStatus.DRAFT_APPROVED)
+            change_request.draft_plan_shares.update(status=PlanItemStatus.DRAFT_APPROVED)
         else:
             _approve_plan_item_change(change_request)
 

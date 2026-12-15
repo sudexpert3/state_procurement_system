@@ -1,8 +1,5 @@
 import { z } from "zod";
 
-// Поля заголовка договора (Contract) — спецификация/платежи/квартальный
-// план редактируются отдельно (ContractItem/TreasuryPayment/
-// ContractQuarterlyFinance), в эту форму не входят.
 export const contractSchema = z
   .object({
     number: z.string().min(1, { error: "Обязательное поле" }),
@@ -23,6 +20,39 @@ export const contractSchema = z
     fixed_assets_plan_item: z.string(),
     /** Основной договор (для Доп. соглашений) */
     parent_contract: z.number().nullable(),
+    specification: z.array(
+      z
+        .object({
+          line_id: z.number().int().positive().optional(),
+          plan_share: z
+            .number({ error: "Выберите долю финансирования" })
+            .int()
+            .positive(),
+          title: z.string().max(2048),
+          contract_amount: z
+            .string()
+            .regex(/^-?\d+(?:\.\d{1,3})?$/, "Укажите количество"),
+          contract_cost: z
+            .string()
+            .regex(/^-?\d+(?:\.\d{1,2})?$/, "Укажите сумму до копеек"),
+        })
+        .refine(
+          (line) =>
+            line.line_id !== undefined || Number(line.contract_amount) >= 0,
+          {
+            error: "Количество не может быть отрицательным",
+            path: ["contract_amount"],
+          },
+        )
+        .refine(
+          (line) =>
+            line.line_id !== undefined || Number(line.contract_cost) > 0,
+          {
+            error: "Сумма должна быть больше 0",
+            path: ["contract_cost"],
+          },
+        ),
+    ),
   })
   .refine((values) => values.supplier !== null, {
     error: "Выберите поставщика",

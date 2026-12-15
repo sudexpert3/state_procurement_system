@@ -2,6 +2,7 @@ import type {
   Contract,
   Department,
   InternalEconomicCode,
+  PlanItemFull,
   TreasuryPayment,
 } from "@/shared/api/schema";
 
@@ -13,6 +14,11 @@ import { Loader2Icon, XIcon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
+import {
+  findPaymentFundingCodes,
+  fundingCodeKey,
+  getContractFundingCodes,
+} from "@/services/contracts";
 import { rqClient } from "@/shared/api/instance";
 import { DatePickerField } from "@/shared/components/form/date-picker-field";
 import { InputField } from "@/shared/components/form/input-field";
@@ -43,6 +49,7 @@ import {
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 import { cn } from "@/shared/lib/utils";
 
+import { invalidateContractPayments } from "./invalidate-contract-payments";
 import {
   type PaymentFormInput,
   type PaymentFormValues,
@@ -80,6 +87,7 @@ type Props = {
    * скрыты, платёж всегда создаётся/редактируется привязанным к этому договору.
    */
   fixedContract?: Contract;
+  plan?: PlanItemFull;
   onClose: () => void;
   onSuccess: () => void;
 };
@@ -89,6 +97,7 @@ export const PaymentForm = ({
   item,
   readOnly = false,
   fixedContract,
+  plan: currentPlan,
   onClose,
   onSuccess,
 }: Props) => {
@@ -165,25 +174,66 @@ export const PaymentForm = ({
       ? { ...defaultValues, mode: "contract", contract: fixedContract.id }
       : defaultValues;
 
-  const { control, handleSubmit, watch, setValue } = useForm<
-    PaymentFormInput,
-    unknown,
-    PaymentFormValues
-  >({
+  const {
+    control,
+    handleSubmit,
+    watch,
+    setValue,
+    setError,
+    clearErrors,
+    formState,
+  } = useForm<PaymentFormInput, unknown, PaymentFormValues>({
     resolver: zodResolver(paymentSchema),
     values: formValues,
   });
 
   const mode = watch("mode");
   const selectedDepartmentIds = watch("departments");
+  const contractId = watch("contract");
+  const selectedContract =
+    fixedContract ??
+    contractsQuery.data?.results.find((contract) => contract.id === contractId);
+  const planId = selectedContract?.plan_item ?? 0;
+  const planQuery = rqClient.useQuery(
+    "get",
+    "/api/plan_items/{id}/",
+    { params: { path: { id: planId } } },
+    { enabled: mode === "contract" && !currentPlan && planId > 0 },
+  );
+  const plan = currentPlan ?? (planQuery.data as PlanItemFull | undefined);
+  const financialYear = (date: Date) => {
+    const calendarYear = date.getFullYear();
+    return item?.payment_date?.slice(0, 4) === String(calendarYear)
+      ? (item.payment_year ?? calendarYear)
+      : calendarYear;
+  };
+  const paymentDate = watch("payment_date");
+  const fundingCodes =
+    mode === "contract" && selectedContract && paymentDate
+      ? getContractFundingCodes(
+          selectedContract,
+          plan,
+          financialYear(paymentDate),
+        )
+      : [];
+  const selectedCodes = findPaymentFundingCodes(
+    fundingCodes,
+    watch("economic_class"),
+    watch("internal_economic_class"),
+  );
 
   const handleSuccess = (message: string) => {
+    invalidateContractPayments();
     toast.success(message);
     onClose();
     onSuccess();
   };
 
   const submit = handleSubmit((values) => {
+    if (fundingCodes.length && !selectedCodes) {
+      setError("economic_class", { message: "Выберите коды ЭКР платежа." });
+      return;
+    }
     // Сериализатор платежей читает readonly-поля (quarter/*_detail) как обязательные
     // в сгенерированном типе (drf-spectacular не умеет отмечать их optional при
     // вложенных сериализаторах) — на вход бэкенд их игнорирует. См. ту же причину
@@ -191,13 +241,19 @@ export const PaymentForm = ({
     const body = {
       contract: values.mode === "contract" ? values.contract : null,
       departments: values.mode === "free" ? values.departments : [],
-      economic_class: values.mode === "free" ? values.economic_class : null,
+      economic_class:
+        selectedCodes?.economic?.id ??
+        (values.mode === "free" || !fundingCodes.length
+          ? values.economic_class
+          : null),
       functional_class: values.mode === "free" ? values.functional_class : null,
       program_class: values.mode === "free" ? values.program_class : null,
-      internal_economic_class: values.internal_economic_class,
+      internal_economic_class:
+        selectedCodes?.internal?.id ?? values.internal_economic_class,
       kind: values.kind,
       amount: String(values.amount),
       payment_date: format(values.payment_date, "yyyy-MM-dd"),
+      payment_year: financialYear(values.payment_date),
       // Дата разнесения по умолчанию совпадает с датой платежа, если не указана отдельно.
       save_date: format(values.save_date ?? values.payment_date, "yyyy-MM-dd"),
       payment_number: values.payment_number || null,
@@ -507,54 +563,88 @@ export const PaymentForm = ({
             </>
           )}
 
-          {/*
-            Внутренняя классификация ЭКР — в отличие от трёх полей выше
-            (видны только в режиме «Свободный платёж»), реально заполнена
-            почти у всех платежей, включая «по договору» (проверено на
-            живых данных — 1675 из 1675), поэтому показываем её независимо
-            от режима.
-          */}
-          <Controller
-            name="internal_economic_class"
-            control={control}
-            render={({ field, fieldState }) => (
-              <Field data-invalid={fieldState.invalid}>
-                <FieldLabel>Экономическая классификация внутренняя</FieldLabel>
-                <Combobox
-                  items={internalCodeLeaves}
-                  value={
-                    internalCodeLeaves.find((c) => c.id === field.value) ?? null
-                  }
-                  onValueChange={(c) => field.onChange(c?.id ?? null)}
-                  itemToStringLabel={(c) => (c ? `${c.code} - ${c.name}` : "")}
-                  itemToStringValue={(c) => (c ? String(c.id) : "")}>
-                  <ComboboxInput
-                    placeholder="Поиск по коду/наименованию..."
-                    disabled={internalCodeQuery.isLoading}
-                    showClear
-                    aria-invalid={fieldState.invalid}
-                  />
-                  <ComboboxContent portalContainer={portalContainerRef}>
-                    <ComboboxEmpty>
-                      {internalCodeQuery.isLoading
-                        ? "Загрузка..."
-                        : "Не найдено"}
-                    </ComboboxEmpty>
-                    <ComboboxList>
-                      {(c) => (
-                        <ComboboxItem key={c.id} value={c}>
-                          {c.code} - {c.name}
-                        </ComboboxItem>
-                      )}
-                    </ComboboxList>
-                  </ComboboxContent>
-                </Combobox>
-                {fieldState.invalid && (
-                  <FieldError errors={[fieldState.error]} />
-                )}
-              </Field>
-            )}
-          />
+          {fundingCodes.length > 0 ? (
+            <Field data-invalid={!!formState.errors.economic_class}>
+              <FieldLabel htmlFor="payment-funding-codes">
+                Коды ЭКР платежа
+              </FieldLabel>
+              <select
+                id="payment-funding-codes"
+                className="bg-background rounded-md border p-2"
+                value={selectedCodes ? fundingCodeKey(selectedCodes) : ""}
+                onChange={(event) => {
+                  const codes = fundingCodes.find(
+                    (pair) => fundingCodeKey(pair) === event.target.value,
+                  );
+                  setValue("economic_class", codes?.economic?.id ?? null);
+                  setValue(
+                    "internal_economic_class",
+                    codes?.internal?.id ?? null,
+                  );
+                  clearErrors("economic_class");
+                }}>
+                <option value="">Выберите коды ЭКР</option>
+                {fundingCodes.map((pair) => (
+                  <option
+                    value={fundingCodeKey(pair)}
+                    key={fundingCodeKey(pair)}>
+                    {pair.economic?.code_api ?? "—"} ·{" "}
+                    {pair.internal?.code ?? "—"}
+                  </option>
+                ))}
+              </select>
+              {formState.errors.economic_class && (
+                <FieldError errors={[formState.errors.economic_class]} />
+              )}
+            </Field>
+          ) : (
+            <Controller
+              name="internal_economic_class"
+              control={control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>
+                    Экономическая классификация внутренняя
+                  </FieldLabel>
+                  <Combobox
+                    items={internalCodeLeaves}
+                    value={
+                      internalCodeLeaves.find((c) => c.id === field.value) ??
+                      null
+                    }
+                    onValueChange={(c) => field.onChange(c?.id ?? null)}
+                    itemToStringLabel={(c) =>
+                      c ? `${c.code} - ${c.name}` : ""
+                    }
+                    itemToStringValue={(c) => (c ? String(c.id) : "")}>
+                    <ComboboxInput
+                      placeholder="Поиск по коду/наименованию..."
+                      disabled={internalCodeQuery.isLoading}
+                      showClear
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <ComboboxContent portalContainer={portalContainerRef}>
+                      <ComboboxEmpty>
+                        {internalCodeQuery.isLoading
+                          ? "Загрузка..."
+                          : "Не найдено"}
+                      </ComboboxEmpty>
+                      <ComboboxList>
+                        {(c) => (
+                          <ComboboxItem key={c.id} value={c}>
+                            {c.code} - {c.name}
+                          </ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxContent>
+                  </Combobox>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+          )}
 
           <Controller
             name="kind"

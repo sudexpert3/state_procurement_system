@@ -48,6 +48,8 @@ class Command(BaseCommand):
         )
         stale_qs = ContractQuarterlyFinance.objects.filter(
             contract_item__isnull=True,
+            economic_class__isnull=True,
+            internal_economic_class__isnull=True,
         ).annotate(has_breakdown=Exists(breakdown_exists)).filter(has_breakdown=True)
 
         stale = list(stale_qs.select_related('contract').order_by('contract_id', 'year', 'quarter'))

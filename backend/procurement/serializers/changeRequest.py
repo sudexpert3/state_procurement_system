@@ -8,12 +8,14 @@ class ChangeRequestSerializer(serializers.ModelSerializer):
     plan_item_num = serializers.CharField(source='plan_item.num', read_only=True, default=None)
     kind_display = serializers.CharField(source='get_kind_display', read_only=True)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
+    portal_status = serializers.CharField(read_only=True, allow_null=True)
 
     class Meta:
         model = ChangeRequest
         fields = [
             'id', 'plan_item', 'plan_item_num', 'kind', 'kind_display', 'status', 'status_display',
             'reason', 'rejection_reason', 'submitted_at', 'reviewed_at', 'created_at', 'changed_at',
+            'portal_status',
         ]
         read_only_fields = ['status', 'rejection_reason', 'submitted_at', 'reviewed_at']
 

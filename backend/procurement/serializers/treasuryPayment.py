@@ -10,6 +10,9 @@ from procurement.serializers.internalEconomicClassifier import InternalEconomicC
 from procurement.serializers.externalEconomicCode import ExternalEconomicCodeSerializer
 from procurement.serializers.functionalCode import FunctionalCodeSerializer
 from procurement.serializers.programCode import ProgramCodeSerializer
+from procurement.services.contract_payment_codes import (
+    contract_funding_code_pairs, matching_payment_codes,
+)
 
 
 class KindOfPaymentSerializer(serializers.ModelSerializer):
@@ -67,8 +70,29 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
         for field, value in attrs.items():
             if field != 'departments':
                 setattr(preview, field, value)
+        if preview.contract_id:
+            self._resolve_contract_codes(preview, attrs)
         try:
             preview.clean()
         except DjangoValidationError as e:
             raise serializers.ValidationError(e.message_dict if hasattr(e, 'message_dict') else e.messages)
         return attrs
+
+    def _resolve_contract_codes(self, payment, attrs):
+        codes = contract_funding_code_pairs(payment.contract, payment.payment_year)
+        if not codes:
+            return
+        matches = matching_payment_codes(
+            codes, payment.economic_class_id, payment.internal_economic_class_id,
+        )
+        if len(matches) != 1:
+            raise serializers.ValidationError({
+                'economic_class': 'Выберите однозначную пару кодов ЭКР для платежа по договору.',
+            })
+        economic, internal = next(iter(matches))
+        if payment.economic_class_id != economic:
+            payment.economic_class_id = economic
+            attrs['economic_class'] = payment.economic_class
+        if payment.internal_economic_class_id != internal:
+            payment.internal_economic_class_id = internal
+            attrs['internal_economic_class'] = payment.internal_economic_class

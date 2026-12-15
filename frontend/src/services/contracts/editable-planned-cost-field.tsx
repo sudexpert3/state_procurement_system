@@ -1,3 +1,5 @@
+import type { ApiSchemas } from "@/shared/api/schema";
+
 import { useState } from "react";
 
 import { Loader2Icon, PencilIcon } from "lucide-react";
@@ -20,56 +22,96 @@ import { formatByn } from "@/shared/lib/helpers/format-money";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
 type Props = {
-  id: number;
-  plannedCost: string;
-};
+  canEdit: boolean;
+  actionOnly?: boolean;
+} & (
+  | { id: number; plannedCost: string }
+  | {
+      id?: undefined;
+      plannedCost?: undefined;
+      contractId: number;
+      year: number;
+      quarter: ApiSchemas["ContractQuarterlyFinance"]["quarter"];
+      economicClass?: number;
+      internalEconomicClass?: number;
+      initialPlannedCost?: string;
+    }
+);
 
 // Drawer справа вместо инлайн-инпута в строке — тот же паттерн, что и у
 // остальных точечных правок на карточке позиции плана (EditableBuyerField,
 // EditableInternalEconomicClassField), для единообразия интерфейса.
-export const EditablePlannedCostField = ({ id, plannedCost }: Props) => {
+export const EditablePlannedCostField = (props: Props) => {
+  const { id, plannedCost, canEdit } = props;
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(plannedCost);
+  const initialValue =
+    plannedCost ??
+    (props.id === undefined ? props.initialPlannedCost : undefined);
+  const [value, setValue] = useState(initialValue ?? "");
 
   const mutation = rqClient.useMutation(
     "patch",
     "/api/contract_quarterly_finance/{id}/",
   );
+  const create = rqClient.useMutation(
+    "post",
+    "/api/contract_quarterly_finance/",
+  );
 
   const openDrawer = () => {
-    setValue(plannedCost);
+    setValue(initialValue ?? "");
     setOpen(true);
   };
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
 
-    mutation.mutate(
-      { params: { path: { id } }, body: { planned_cost: value } },
-      {
-        onSuccess: () => {
-          // Остаток считается на бэкенде от planned_cost — перезапрос подтянет
-          // и его пересчитанное значение, не только новый план.
-          queryClient.invalidateQueries({
-            queryKey: ["get", "/api/contract_quarterly_finance/"],
-          });
-          toast.success("Плановая сумма сохранена");
-          setOpen(false);
-        },
-        onError: (error) =>
-          handleHttpError(error, "Не удалось сохранить плановую сумму", true),
+    const callbacks = {
+      onSuccess: () => {
+        // Остаток считается на бэкенде от planned_cost — перезапрос подтянет
+        // и его пересчитанное значение, не только новый план.
+        queryClient.invalidateQueries({
+          queryKey: ["get", "/api/contract_quarterly_finance/"],
+        });
+        toast.success("Плановая сумма сохранена");
+        setOpen(false);
       },
-    );
+      onError: (error: unknown) =>
+        handleHttpError(error, "Не удалось сохранить плановую сумму", true),
+    };
+    if (props.id === undefined) {
+      create.mutate(
+        {
+          body: {
+            contract: props.contractId,
+            year: props.year,
+            quarter: props.quarter,
+            planned_cost: value,
+            economic_class: props.economicClass,
+            internal_economic_class: props.internalEconomicClass,
+          } as ApiSchemas["ContractQuarterlyFinance"],
+        },
+        callbacks,
+      );
+    } else {
+      mutation.mutate(
+        { params: { path: { id: props.id } }, body: { planned_cost: value } },
+        callbacks,
+      );
+    }
   };
+
+  if (!canEdit) return <span>{formatByn(initialValue) ?? "—"}</span>;
 
   return (
     <>
       <div className="flex items-center gap-1">
-        <span>{formatByn(plannedCost)}</span>
+        {!props.actionOnly && <span>{formatByn(initialValue) ?? "—"}</span>}
         <Button
           type="button"
           variant="ghost"
           size="icon"
+          aria-label={id === undefined ? "Задать план" : "Изменить план"}
           className="size-5"
           onClick={openDrawer}>
           <PencilIcon size={12} className="text-muted-foreground" />
@@ -92,6 +134,7 @@ export const EditablePlannedCostField = ({ id, plannedCost }: Props) => {
                 type="number"
                 step="0.01"
                 min={0}
+                required
                 value={value}
                 onChange={(event) => setValue(event.target.value)}
               />
@@ -102,7 +145,7 @@ export const EditablePlannedCostField = ({ id, plannedCost }: Props) => {
             <Button
               type="submit"
               form="planned-cost-form"
-              disabled={mutation.isPending}>
+              disabled={mutation.isPending || create.isPending}>
               {mutation.isPending && (
                 <Loader2Icon size={16} className="animate-spin" />
               )}

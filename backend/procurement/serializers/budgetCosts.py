@@ -5,6 +5,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from core.choices import PlanItemStatus
 from procurement.models import FunctionalCode, ProgramCode, BudgetCosts, ExternalEconomicCode, PlanShare
+from procurement.services.plan_item_changes import update_from_api
 from procurement.services.code_normalization import (
     normalize_functional_code, normalize_economic_code, normalize_program_code,
 )
@@ -122,140 +123,16 @@ class BudgetCostsImportSerializer(serializers.ModelSerializer):
             )
             attrs["economic_class"] = econ_obj
 
+        for code, relation in (
+            ('functional_code', 'functional_class'),
+            ('program_code', 'program_class'),
+            ('economic_code', 'economic_class'),
+        ):
+            if code in attrs and attrs[code] is None:
+                attrs[relation] = None
         return attrs
 
-    # Поля, которые реально описывают "ту же строку финансирования" (принадлежность
-    # позиции плана + год + источник бюджета). cost и прочие "сырые" атрибуты из API
-    # НЕ входят в идентичность — это именно то, что может измениться при пересмотре
-    # бюджета на портале и должно ОБНОВИТЬ существующую запись, а не породить новую.
-    _MUTABLE_FIELDS = (
-        'purchases_items_id', 'cost', 'department_code',
-        'program_code', 'budget_code_name', 'unk', 'tk_id',
-        'program_class',
-    )
 
-    # Поля "ручной" классификации ГКСЭ (см. import_reestr26.py) — портал о них не знает,
-    # при версионировании их нужно перенести со старого снимка на новый, иначе каждая
-    # смена cost на портале обнуляла бы уже проставленный код ЭКР.
-    _MANUAL_CLASSIFICATION_FIELDS = (
-        'internal_economic_class', 'internal_economic_section',
-        'internal_economic_subsection', 'internal_economic_kind', 'internal_economic_article',
-    )
-
-    def create(self, validated_data):
-        """Версионирование по образцу PlanItem/PlanItemDetail (см. CurrentStatus.md, решение
-        от 2026-10-28): сопоставление по СТАБИЛЬНОМУ ключу (позиция плана + год + источник
-        бюджета budget_code + статья ЭКР economic_code). Если значения совпали — это просто
-        повтор синхронизации, запись не трогаем. Если разошлись — старый снимок уходит в
-        ARCHIVE (неизменным, как есть — это и есть история), создаётся НОВЫЙ снимок со
-        статусом ACTIVE.
-
-        Было (баг, найден 2026-10-27, исправлен черновым патчем в тот же день, затем
-        переделан на версионирование 2026-10-28): в критерий поиска "уже существующей"
-        записи входил и `cost` — из-за этого при пересмотре суммы на портале между
-        синхронизациями (напр. 1100000 -> 1400000 для 2026-102377498-62) старая запись
-        никогда не находилась, создавалась новая, а старая зависала сиротой (252 случая
-        по плану 2026 года, подчищены разовой командой dedupe_budget_costs — к сожалению,
-        удалением, а не архивацией, см. CurrentStatus.md). Первая версия фикса просто
-        перезаписывала cost поверх старой записи — тоже неверно: уничтожала историю.
-
-        Второй баг того же рода (найден 2026-10-29, при разборе q_fin.txt/answer_fin.txt):
-        ключ `(plan_item, year, budget_code)` без `economic_code` был ещё слишком грубым —
-        одна позиция плана может законно иметь НЕСКОЛЬКО строк бюджета на один год (многолетняя
-        закупка с разбивкой по годам — это `year`, но ТАКЖЕ оплата по разным статьям ЭКР за
-        разные части одной закупки в ОДНОМ году — см. API `budget_costs: [...]`, список, а не
-        одна запись). При синхронизации список обрабатывается `many=True` последовательно —
-        вторая строка с ДРУГИМ `economic_code` того же (plan_item, year, budget_code) находила
-        первую как "предыдущую версию той же строки" и архивировала её, хотя это отдельная,
-        одновременно действующая строка бюджета. Подтверждено на реальных данных (2026-102377498-15/
-        -67/-144 и ещё 13 аналогичных случаев по всей БД, см. CurrentStatus.md, Проход 10) —
-        исправлено добавлением `economic_code` в ключ идентичности; восстановление уже
-        испорченных записей — отдельной командой `reactivate_split_budget_costs`.
-
-        Третий баг того же рода (найден пользователем 2026-11-17 на `2026-102377498-1351`,
-        «Серверное оборудование»): ОДНА и та же `economic_code` ("2 40 01 00") может
-        законно относиться к ДВУМ РАЗНЫМ бюджетным параграфам — `functional_code`
-        различался ("03 12 00 039" vs "03 12 00 751", строки реестра 1508/1509) при
-        полностью совпадающих `plan_item`/`year`/`budget_code`/`economic_code`. Строка с
-        параграфом 751 (426 666,67 BYN) ошибочно архивировалась как "предыдущая версия"
-        строки с параграфом 039 (853 333,33 BYN), хотя обе — отдельные, одновременно
-        действующие строки бюджета (как и в случае с `economic_code` выше). Исправлено тем
-        же способом — `functional_code` добавлен в ключ идентичности (и убран из
-        `_MUTABLE_FIELDS`, как ранее `economic_code`); восстановление уже испорченных
-        записей — той же командой `reactivate_split_budget_costs` (обобщена на оба случая).
-        """
-        plan_item = validated_data.get('plan_item')
-
-        existing_bc_qs = BudgetCosts.objects.filter(
-            plan_item=plan_item,
-            year=validated_data.get('year'),
-            budget_code=validated_data.get('budget_code'),
-            economic_code=validated_data.get('economic_code'),
-            functional_code=validated_data.get('functional_code'),
-        )
-
-        target_record = existing_bc_qs.filter(status=PlanItemStatus.ACTIVE).first()
-
-        if target_record:
-            changed = any(
-                field in validated_data and getattr(target_record, field) != validated_data[field]
-                for field in self._MUTABLE_FIELDS
-            )
-            # Сценарий А: полный повтор синхронизации — ничего не изменилось, запись не трогаем.
-            if not changed:
-                return target_record
-
-            # Сценарий А2: значения разошлись — версионируем: старый снимок в архив (как есть,
-            # это и есть история), новый снимок — ACTIVE, с переносом ручной классификации ЭКР.
-            with transaction.atomic():
-                target_record.status = PlanItemStatus.ARCHIVE
-                target_record.save(update_fields=['status', 'changed_at'])
-
-                new_data = dict(validated_data)
-                new_data['status'] = PlanItemStatus.ACTIVE
-                for field in self._MANUAL_CLASSIFICATION_FIELDS:
-                    new_data.setdefault(field, getattr(target_record, field))
-                new_record = BudgetCosts.objects.create(**new_data)
-
-            return new_record
-
-        # Сценарий Б: идентичный черновик/пакет ротируется в ACTIVE
-        target_record = existing_bc_qs.filter(status=PlanItemStatus.UPLOAD).first()
-        if target_record:
-            with transaction.atomic():
-                BudgetCosts.objects.filter(
-                    plan_item=plan_item,
-                    status=PlanItemStatus.ACTIVE
-                ).update(status=PlanItemStatus.ARCHIVE)
-
-                for field in self._MUTABLE_FIELDS:
-                    if field in validated_data:
-                        setattr(target_record, field, validated_data[field])
-                target_record.status = PlanItemStatus.ACTIVE
-                target_record.save()
-
-            return target_record
-
-        # Сценарий В: запись найдена в промежуточных черновиках — уводим в архив
-        target_record = existing_bc_qs.exclude(
-            status__in=[PlanItemStatus.ACTIVE, PlanItemStatus.UPLOAD]
-        ).first()
-        if target_record and target_record.status in [
-            PlanItemStatus.DRAFT, PlanItemStatus.DRAFT_ON_REVIEW,
-            PlanItemStatus.DRAFT_APPROVED, PlanItemStatus.DRAFT_REJECTED,
-        ]:
-            target_record.delete()
-
-        if 'status' not in validated_data:
-            validated_data['status'] = PlanItemStatus.ACTIVE
-
-        return super().create(validated_data)
-
-
-
-# =====================================================================
-# 2. СЕРИАЛИЗАТОР ОТОБРАЖЕНИЯ (для вывода на фронтенде)
-# =====================================================================
 class CostDetailResponseSchema(serializers.Serializer):
     total_cost = serializers.DecimalField(max_digits=15, decimal_places=2)
     budget_cost = serializers.DecimalField(max_digits=15, decimal_places=2)
@@ -429,7 +306,21 @@ class BudgetCostsSerializer(serializers.ModelSerializer):
         return portal_cost + budget_cost
 
 
+    @transaction.atomic
     def update(self, instance, validated_data):
+        request = self.context.get('request')
+        if request is not None:
+            for name in ('functional', 'economic', 'program'):
+                key = f'{name}_class'
+                if key in validated_data and getattr(instance, f'{key}_id') != getattr(validated_data[key], 'pk', None):
+                    code = validated_data[key]
+                    validated_data[f'{name}_code'] = code.code_api if code else None
+            return update_from_api(
+                instance, validated_data, self._update_classification, request,
+                {'internal_economic_class'},
+                {'purchases_items_id', 'internal_economic_section',
+                 'internal_economic_subsection', 'internal_economic_kind', 'internal_economic_article'},
+            )
         # Тот же баг и тот же фикс, что в PlanItemDetailSerializer.update() (см. его docstring/
         # комментарий, CurrentStatus.md, Этап 7, 2026-11-16) — копипаста ошибки между двумя
         # сериализаторами. Воспроизведено здесь же живым curl при проверке фикса
@@ -447,4 +338,10 @@ class BudgetCostsSerializer(serializers.ModelSerializer):
                           '(ChangeRequest.approve), иначе у позиции может оказаться две ACTIVE-записи одновременно.'
             })
 
+        return super().update(instance, validated_data)
+
+    def _update_classification(self, instance, validated_data):
+        if 'internal_economic_class' in validated_data:
+            for level in ('section', 'subsection', 'kind', 'article'):
+                validated_data[f'internal_economic_{level}'] = None
         return super().update(instance, validated_data)

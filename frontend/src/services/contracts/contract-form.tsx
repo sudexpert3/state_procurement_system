@@ -32,6 +32,7 @@ import {
   type ContractFormValues,
   contractSchema,
 } from "./contract.schema";
+import { ContractSpecificationFields } from "./contract-specification-fields";
 
 type ProcurementMethodNode = {
   id: number;
@@ -63,12 +64,14 @@ const emptyValues: ContractFormInput = {
   procurement_method_detail: null,
   fixed_assets_plan_item: "",
   parent_contract: null,
+  specification: [],
 };
 
 type Props = {
   item: Contract | null;
   initialPlan?: {
     id: number;
+    plan_purchase?: number;
     num?: string | null;
     buyer_detail?: { id: number } | null;
   };
@@ -77,10 +80,7 @@ type Props = {
 };
 
 /**
- * Форма заголовка договора (создание/редактирование) — спецификация,
- * платежи и квартальный план/факт сюда не входят, они редактируются
- * отдельно (ContractItem/TreasuryPayment/ContractQuarterlyFinance). Не
- * оборачивает собственный `Drawer` — рендерится как содержимое уже открытого
+ * Форма договора и добавления строк спецификации. Рендерится в открытом
  * (родителем) `DrawerContent`, чтобы один и тот же компонент можно было
  * использовать и для отдельного Drawer'а «Добавить договор», и как режим
  * «Редактировать» внутри Drawer'а просмотра карточки (см. `contract-detail.tsx`).
@@ -100,6 +100,7 @@ export const ContractForm = ({
   const { data: purchases } = rqClient.useQuery("get", "/api/purchases/");
   const purchase =
     selectedPurchase ??
+    initialPlan?.plan_purchase ??
     purchases?.find((plan) => plan.year === currentYear)?.id;
   const plansQuery = rqClient.useQuery("get", "/api/plan_items/", {
     params: { query: { limit: 10000, purchase } },
@@ -118,6 +119,9 @@ export const ContractForm = ({
   }
 
   const suppliersQuery = rqClient.useQuery("get", "/api/suppliers/");
+  const suppliers = (suppliersQuery.data ?? []).filter((supplier) =>
+    supplier.unp?.trim(),
+  );
   const buyersQuery = rqClient.useQuery("get", "/api/buyers/", {
     params: { query: { is_active: true } },
   });
@@ -163,6 +167,13 @@ export const ContractForm = ({
         procurement_method_detail: item.procurement_method_detail ?? null,
         fixed_assets_plan_item: item.fixed_assets_plan_item ?? "",
         parent_contract: item.parent_contract ?? null,
+        specification: item.items.map((line) => ({
+          line_id: line.id,
+          plan_share: line.plan_share,
+          title: line.title ?? "",
+          contract_amount: line.contract_amount,
+          contract_cost: line.contract_cost,
+        })),
       }
     : {
         ...emptyValues,
@@ -171,17 +182,20 @@ export const ContractForm = ({
         buyer: initialPlan?.buyer_detail?.id ?? null,
       };
 
-  const { control, handleSubmit } = useForm<
-    ContractFormInput,
-    unknown,
-    ContractFormValues
-  >({
+  const form = useForm<ContractFormInput, unknown, ContractFormValues>({
     resolver: zodResolver(contractSchema),
     defaultValues: formValues,
   });
+  const { control, handleSubmit } = form;
 
   const handleSuccess = (message: string, contract: Contract) => {
     queryClient.invalidateQueries({ queryKey: ["get", "/api/contracts/"] });
+    queryClient.invalidateQueries({
+      queryKey: ["get", "/api/contracts/{id}/"],
+    });
+    queryClient.invalidateQueries({
+      queryKey: ["get", "/api/contract_quarterly_finance/"],
+    });
     queryClient.invalidateQueries({ queryKey: ["get", "/api/plan_items/"] });
     toast.success(message);
     onSuccess(contract);
@@ -194,6 +208,7 @@ export const ContractForm = ({
         contract_date: "Дата заключения",
         received_date: "Дата поступления в ООБФиЦ",
         supplier: "Поставщик",
+        specification: "Спецификация",
         plan_item: "Пункт плана закупок",
         buyer: "Исполнитель",
         total_cost: "Сумма договора",
@@ -215,6 +230,24 @@ export const ContractForm = ({
 
   const submit = handleSubmit((values) => {
     setServerErrors([]);
+    const remaining = new Set(values.specification.map((line) => line.line_id));
+    const original = new Map(item?.items.map((line) => [line.id, line]));
+    const specification = values.specification.flatMap(
+      ({ line_id, ...line }) => {
+        const previous =
+          line_id === undefined ? undefined : original.get(line_id);
+        if (
+          previous &&
+          previous.plan_share === line.plan_share &&
+          (previous.title ?? "") === line.title &&
+          Number(previous.contract_amount) === Number(line.contract_amount) &&
+          Number(previous.contract_cost) === Number(line.contract_cost)
+        ) {
+          return [];
+        }
+        return [{ id: line_id, ...line }];
+      },
+    );
     const body = {
       number: values.number,
       contract_date: values.contract_date
@@ -240,6 +273,10 @@ export const ContractForm = ({
       procurement_method_detail: values.procurement_method_detail,
       fixed_assets_plan_item: values.fixed_assets_plan_item || null,
       parent_contract: values.parent_contract,
+      specification,
+      removed_specification_ids: item?.items
+        .filter((line) => !remaining.has(line.id))
+        .map((line) => line.id),
     } as unknown as Contract;
 
     if (item) {
@@ -391,20 +428,27 @@ export const ContractForm = ({
             <Field data-invalid={fieldState.invalid}>
               <FieldLabel>Контрагент (поставщик)</FieldLabel>
               <Combobox
-                items={suppliersQuery.data ?? []}
+                items={suppliers}
                 value={
-                  (suppliersQuery.data ?? []).find(
-                    (s) => s.id === field.value,
-                  ) ?? null
+                  suppliers.find((s) => s.id === field.value) ??
+                  (item?.supplier_detail.id === field.value
+                    ? item?.supplier_detail
+                    : null)
                 }
                 onValueChange={(supplier) =>
                   field.onChange(supplier?.id ?? null)
                 }
-                itemToStringLabel={(s) => s?.name ?? ""}
+                itemToStringLabel={(s) =>
+                  s
+                    ? [s.name, s.unp && `УНП ${s.unp}`]
+                        .filter(Boolean)
+                        .join(" · ")
+                    : ""
+                }
                 itemToStringValue={(s) => (s ? String(s.id) : "")}
                 autoHighlight>
                 <ComboboxInput
-                  placeholder="Поиск по наименованию..."
+                  placeholder="Поиск по наименованию или УНП"
                   disabled={suppliersQuery.isLoading}
                   showClear
                   aria-invalid={fieldState.invalid}
@@ -416,7 +460,7 @@ export const ContractForm = ({
                   <ComboboxList>
                     {(s) => (
                       <ComboboxItem key={s.id} value={s}>
-                        {s.name}
+                        {s.name} · УНП {s.unp}
                       </ComboboxItem>
                     )}
                   </ComboboxList>
@@ -568,6 +612,7 @@ export const ContractForm = ({
             </Field>
           )}
         />
+        <ContractSpecificationFields contract={item} form={form} />
       </form>
 
       <DrawerFooter>

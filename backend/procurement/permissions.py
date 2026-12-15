@@ -36,6 +36,8 @@ CAPABILITIES = {
     # плана — только финансист/админ; создание (закупщик добавляет события по кнопкам) —
     # AllowAny, как и остальной API (см. PlanItemHistoryEventViewSet.get_permissions()).
     'plan_item_history_manage': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
+    'edit_plan_data': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
+    'send_plan_to_portal': {UserRoleType.ADMIN_MAIN, UserRoleType.MAIN_PURCHASER},
 }
 
 

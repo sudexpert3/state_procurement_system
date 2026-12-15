@@ -25,14 +25,15 @@ PlanItem.status которого нет) — см. CurrentStatus.md, Этап 5.
   строки внутри payload, не как бизнес-идентификатор).
 """
 from api.api import GoszakupkiAPI
-from core.choices import PlanItemStatus
+from django.db import transaction
+from core.choices import ChangeRequestKind, ChangeRequestStatus, PlanItemStatus
 from procurement.models import PlanItem
 
 
-def _build_item_payload(detail):
-    """Собирает payload под схему create-item/update-item (doc/api.yaml) из ACTIVE
-    PlanItemDetail и ACTIVE BudgetCosts его позиции плана."""
-    budget_costs = detail.plan_item.budget_costs.filter(status=PlanItemStatus.ACTIVE).order_by('year', 'id')
+def _build_item_payload(detail, budget_costs=None):
+    """Собирает данные позиции для create-item или update-item (doc/api.yaml)."""
+    if budget_costs is None:
+        budget_costs = detail.plan_item.budget_costs.filter(status=PlanItemStatus.ACTIVE).order_by('year', 'id')
     return {
         "title": detail.title,
         "okrb": detail.okrb,
@@ -60,6 +61,25 @@ def _build_item_payload(detail):
     }
 
 
+@transaction.atomic
+def push_change_request(change_request):
+    if (change_request.kind != ChangeRequestKind.PLAN_ITEM_CHANGE
+            or change_request.status != ChangeRequestStatus.APPROVED):
+        raise ValueError('Отправить можно только одобренную заявку на изменение.')
+    plan_item = PlanItem.objects.select_for_update().get(pk=change_request.plan_item_id)
+    if not plan_item.is_public or not plan_item.is_active:
+        raise ValueError('Отправить черновик можно только для действующей публичной позиции.')
+    draft = change_request.draft_details.filter(status=PlanItemStatus.DRAFT_APPROVED).first()
+    if draft is None or not draft.purchases_item_id:
+        raise ValueError('Для отправки нужен одобренный черновик опубликованной позиции.')
+
+    budget = change_request.draft_budget_costs.filter(status=PlanItemStatus.DRAFT_APPROVED).order_by('year', 'pk')
+    GoszakupkiAPI().put_data(f'/purchase/update-item/{draft.purchases_item_id}', _build_item_payload(draft, budget))
+    change_request.draft_details.filter(pk=draft.pk).update(status=PlanItemStatus.UPLOAD)
+    budget.update(status=PlanItemStatus.UPLOAD)
+    change_request.draft_plan_shares.filter(status=PlanItemStatus.DRAFT_APPROVED).update(status=PlanItemStatus.UPLOAD)
+
+
 def push_plan_item(plan_item):
     """Отправляет ОДНУ позицию плана на goszakupki.by: create-item, если её там ещё нет
     (detail.purchases_item_id пуст), иначе update-item. Непубликуемые позиции на портал не
@@ -72,11 +92,11 @@ def push_plan_item(plan_item):
     if not detail:
         raise ValueError(f"У позиции {plan_item.num} нет действующей (ACTIVE) версии для отправки")
 
-    client = GoszakupkiAPI()
-    payload = _build_item_payload(detail)
-
     if detail.purchases_item_id:
-        data, _headers = client.put_data(f"/purchase/update-item/{detail.purchases_item_id}", payload)
+        draft = plan_item.details.filter(status=PlanItemStatus.DRAFT_APPROVED).order_by('-pk').first()
+        if draft is None or draft.change_request_id is None:
+            raise ValueError('Для отправки изменений нужен одобренный черновик.')
+        push_change_request(draft.change_request)
         action = "update"
     else:
         if not detail.purchases_id:
@@ -84,7 +104,9 @@ def push_plan_item(plan_item):
                 f"У позиции {plan_item.num} не указан purchases_id (ID годового плана на "
                 "портале) — сначала синхронизируйте годовой план (Purchases.purchase_id)"
             )
-        data, _headers = client.post_data(f"/purchase/create-item/{detail.purchases_id}", payload)
+        data, _headers = GoszakupkiAPI().post_data(
+            f"/purchase/create-item/{detail.purchases_id}", _build_item_payload(detail),
+        )
         action = "create"
         detail.purchases_item_id = data.get('id')
         update_fields = ['purchases_item_id']

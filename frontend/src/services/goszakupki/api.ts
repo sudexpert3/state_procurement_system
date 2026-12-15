@@ -40,6 +40,12 @@ export const useSyncPurchaseItemsAction = () => {
           queryClient.invalidateQueries({
             queryKey: ["get", "/api/plan_items/"],
           });
+          queryClient.invalidateQueries({
+            queryKey: ["get", "/api/plan_items/{id}/"],
+          });
+          queryClient.invalidateQueries({
+            queryKey: ["get", "/api/plan_items/{id}/data-changes/"],
+          });
         } else {
           toast.info(stats.message);
         }

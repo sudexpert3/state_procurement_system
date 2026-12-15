@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 
+from procurement.permissions import has_capability
 from procurement.services.goszakupki_push import push_plan_items, delete_plan_items
 
 
@@ -10,7 +11,7 @@ class GosZakupkiPushPlanItemsAPIView(APIView):
     """Отправка одобренных изменений позиций ГПЗ на goszakupki.by — create-item/update-item
     (ТЗ п.3, 16; см. procurement.services.goszakupki_push). Закупщику останется войти в
     личный кабинет на портале, проверить черновик и опубликовать, подписав ЭЦП."""
-    permission_classes = [AllowAny]
+    permission_classes = [has_capability('send_plan_to_portal')]
 
     def post(self, request):
         plan_item_ids = request.data.get("plan_item_ids", [])

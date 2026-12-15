@@ -9,11 +9,10 @@ from ..serializers import ContractQuarterlyFinanceSerializer
 class ContractQuarterlyFinanceViewSet(viewsets.ModelViewSet):
     """Эндпоинт ручной корректировки квартального плана договора (Этап 4.3).
 
-    planned_cost правится специалистом вручную; actual_cost пересчитывается
-    автоматически по платёжкам (TreasuryPayment) и, как правило, не редактируется
-    напрямую через этот эндпоинт — попытка завысить его сверх суммы договора будет
-    отклонена той же проверкой, что действует при разнесении платежа."""
-    queryset = ContractQuarterlyFinance.objects.all().select_related('contract', 'contract_item')
+    planned_cost правится специалистом вручную, actual_cost рассчитывается по платёжкам."""
+    queryset = ContractQuarterlyFinance.objects.select_related(
+        'contract', 'contract_item', 'economic_class', 'internal_economic_class',
+    )
     serializer_class = ContractQuarterlyFinanceSerializer
     permission_classes = [AllowAny]  # Временный отладочный режим системы
     filter_backends = [DjangoFilterBackend]

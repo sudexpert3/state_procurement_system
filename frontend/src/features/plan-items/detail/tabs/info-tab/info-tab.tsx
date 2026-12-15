@@ -50,9 +50,14 @@ export const InfoTab = ({ plan }: { plan: PlanItemFull }) => {
 
   const invalidate = useCallback(
     () =>
-      queryClient.invalidateQueries({
-        queryKey: ["get", "/api/plan_items/{id}/"],
-      }),
+      Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["get", "/api/plan_items/{id}/"],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["get", "/api/plan_items/{id}/data-changes/"],
+        }),
+      ]),
     [],
   );
 

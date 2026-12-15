@@ -1,6 +1,4 @@
-import type { Contract } from "@/shared/api/schema";
-
-import { useMemo } from "react";
+import type { Contract, PlanItemFull } from "@/shared/api/schema";
 
 import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
@@ -19,11 +17,9 @@ import { formatByn } from "@/shared/lib/helpers/format-money";
 import { EditablePaymentTermsField } from "./editable-payment-terms-field";
 import { QuarterlyFinanceTable } from "./quarterly-finance-table";
 
-/** Экономический код (внешний, goszakupki.by) и код ЭКР (внутренний классификатор ГКСЭ) статьи бюджета */
-export type EconomicInfo = { economicCode: string; internalEkrCode: string };
-
 type Props = {
   contract: Contract;
+  plan?: PlanItemFull;
 };
 
 /**
@@ -33,7 +29,7 @@ type Props = {
  * (таб «Договоры», см. CurrentStatus.md) — чтобы не дублировать разметку
  * между двумя местами, где показывается один и тот же договор.
  */
-export const ContractDetailBody = ({ contract }: Props) => {
+export const ContractDetailBody = ({ contract, plan }: Props) => {
   // Прямое редактирование условий оплаты — доступно только этим двум ролям,
   // см. core/choices.py (описание прав FINANCIER) и тот же принцип проверки
   // роли, что в info-tab.tsx (canEditDirectly).
@@ -60,22 +56,6 @@ export const ContractDetailBody = ({ contract }: Props) => {
     { params: { path: { id: contract.parent_contract ?? 0 } } },
     { enabled: contract.parent_contract != null },
   );
-
-  // ContractQuarterlyFinance хранит только id строки спецификации
-  // (contract_item), без экономического кода/ЭКР напрямую — достаём их из
-  // уже денормализованных полей самой строки (`ContractItem.economic_class_detail`/
-  // `.internal_economic_class_detail`, бэкенд добавил 2026-11-18).
-  const economicInfoByContractItem = useMemo(() => {
-    const map = new Map<number, EconomicInfo>();
-    contract.items.forEach((item) => {
-      const economicCode = item.economic_class_detail?.code_api;
-      const internalEkrCode = item.internal_economic_class_detail?.code;
-      if (economicCode && internalEkrCode) {
-        map.set(item.id, { economicCode, internalEkrCode });
-      }
-    });
-    return map;
-  }, [contract.items]);
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
@@ -143,7 +123,9 @@ export const ContractDetailBody = ({ contract }: Props) => {
           Спецификация (списание лимитов подразделений)
         </p>
         {contract.items.length === 0 ? (
-          <p className="text-muted-foreground text-base">Нет строк</p>
+          <p className="text-muted-foreground text-base">
+            В договоре нет строк списания лимитов подразделений.
+          </p>
         ) : (
           <Table className="text-base">
             <TableHeader>
@@ -187,8 +169,9 @@ export const ContractDetailBody = ({ contract }: Props) => {
       <div>
         <p className="mb-2 text-base font-medium">Квартальный план/факт</p>
         <QuarterlyFinanceTable
-          contractId={contract.id}
-          economicInfoByContractItem={economicInfoByContractItem}
+          key={contract.id}
+          contract={contract}
+          plan={plan}
         />
       </div>
     </div>

@@ -18,6 +18,14 @@ class ContractQuarterlyFinance(models.Model):
     # у каждого — свои квартальные суммы). Null — старые записи "на весь договор" без разбивки.
     contract_item = models.ForeignKey('ContractItem', on_delete=models.CASCADE, related_name='quarterly_finances',
                                       verbose_name="Строка договора (подразделение)", null=True, blank=True)
+    economic_class = models.ForeignKey(
+        'ExternalEconomicCode', on_delete=models.PROTECT, null=True, blank=True,
+        verbose_name='Экономический код',
+    )
+    internal_economic_class = models.ForeignKey(
+        'InternalEconomicClassifier', on_delete=models.PROTECT, null=True, blank=True,
+        verbose_name='Код ЭКР внутренний',
+    )
     quarter = models.CharField("Квартал", max_length=2, choices=QuarterTypes.choices, db_index=True)
     year = models.PositiveIntegerField("Год", db_index=True, default=get_current_year)
 
@@ -31,7 +39,11 @@ class ContractQuarterlyFinance(models.Model):
             # Если разбивки по строке договора нет — уникальность в рамках (договор, год, квартал)
             models.UniqueConstraint(
                 fields=['contract', 'quarter', 'year'],
-                condition=models.Q(contract_item__isnull=True),
+                condition=models.Q(
+                    contract_item__isnull=True,
+                    economic_class__isnull=True,
+                    internal_economic_class__isnull=True,
+                ),
                 name='unique_contract_quarter_per_year',
             ),
             # Если есть разбивка по подразделению — уникальность в рамках (строка договора, год, квартал)
@@ -39,6 +51,18 @@ class ContractQuarterlyFinance(models.Model):
                 fields=['contract_item', 'quarter', 'year'],
                 condition=models.Q(contract_item__isnull=False),
                 name='unique_contract_item_quarter_per_year',
+            ),
+            models.UniqueConstraint(
+                fields=['contract', 'year', 'quarter', 'economic_class', 'internal_economic_class'],
+                condition=(
+                    models.Q(contract_item__isnull=True)
+                    & (
+                        models.Q(economic_class__isnull=False)
+                        | models.Q(internal_economic_class__isnull=False)
+                    )
+                ),
+                nulls_distinct=False,
+                name='unique_contract_codes_quarter',
             ),
         ]
         ordering = ['year', 'quarter']
@@ -48,6 +72,8 @@ class ContractQuarterlyFinance(models.Model):
 
     def clean(self):
         super().clean()
+        if self.economic_class_id or self.internal_economic_class_id:
+            return
 
         # Валидация: факт НАРАСТАЮЩИМ ИТОГОМ (по всем кварталам/годам этой строки договора —
         # или всего договора, если разбивки по подразделению нет) не может быть больше суммы
@@ -61,7 +87,10 @@ class ContractQuarterlyFinance(models.Model):
             qs = ContractQuarterlyFinance.objects.filter(contract_item_id=self.contract_item_id)
         else:
             limit = self.contract.total_cost
-            qs = ContractQuarterlyFinance.objects.filter(contract_id=self.contract_id, contract_item__isnull=True)
+            qs = ContractQuarterlyFinance.objects.filter(
+                contract_id=self.contract_id, contract_item__isnull=True,
+                economic_class__isnull=True, internal_economic_class__isnull=True,
+            )
         if self.pk:
             qs = qs.exclude(pk=self.pk)
         already_actual = qs.aggregate(total=Sum('actual_cost'))['total'] or Decimal('0')
@@ -76,5 +105,8 @@ class ContractQuarterlyFinance(models.Model):
             })
 
     def save(self, *args, **kwargs):
-        self.full_clean()
+        if kwargs.get('update_fields') == ['planned_cost']:
+            self._meta.get_field('planned_cost').clean(self.planned_cost, self)
+        else:
+            self.full_clean()
         super().save(*args, **kwargs)

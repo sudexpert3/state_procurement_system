@@ -15,10 +15,12 @@
 import logging
 
 from django.db import transaction
+from rest_framework.exceptions import ValidationError
 
 from core.choices import PlanItemStatus
 from procurement.models import PlanItem, PlanItemDetail, BudgetCosts
 from procurement.serializers import PlanItemDetailImportSerializer, BudgetCostsImportSerializer
+from procurement.services.plan_item_changes import apply_portal_update
 
 logger = logging.getLogger('goszakupki')
 
@@ -39,6 +41,9 @@ def fetch_purchase_items_from_api(purchase_id, limit=None):
     from api.api import GoszakupkiAPI
 
     client = GoszakupkiAPI()
+    plan, _headers = client.get_data(f'/purchase/{purchase_id}')
+    if str(plan.get('is_draft')) in {'1', 'True', 'true'}:
+        raise ValidationError('Для синхронизации выберите опубликованный план ЭТП.')
     logger.info("Синхронизация плана %s: начинаем постраничный обход /purchase/items/%s", purchase_id, purchase_id)
 
     item_refs = []
@@ -73,6 +78,42 @@ def fetch_purchase_items_from_api(purchase_id, limit=None):
     return result
 
 
+def _sync_budget_costs(plan_item, incoming):
+    keys = ('year', 'budget_code', 'functional_code', 'economic_code', 'program_code')
+    active = list(plan_item.budget_costs.filter(status=PlanItemStatus.ACTIVE).order_by('pk'))
+    available = {row.pk: row for row in active}
+    matches = {}
+    for index, values in enumerate(incoming):
+        candidates = [
+            row for row in available.values()
+            if all(getattr(row, key) == values.get(key) for key in keys)
+        ]
+        if len(candidates) > 1:
+            raise ValidationError(f'{plan_item.num}: найдено несколько действующих версий строки финансирования.')
+        if candidates:
+            matches[index] = available.pop(candidates[0].pk)
+
+    pending = {index: values for index, values in enumerate(incoming) if index not in matches}
+    for index, values in list(pending.items()):
+        group = (values.get('year'), values.get('budget_code'))
+        candidates = [row for row in available.values() if (row.year, row.budget_code) == group]
+        siblings = sum((row.get('year'), row.get('budget_code')) == group for row in pending.values())
+        if len(candidates) == 1 and siblings == 1:
+            matches[index] = available.pop(candidates[0].pk)
+            del pending[index]
+        elif candidates:
+            raise ValidationError(f'{plan_item.num}: не удалось сопоставить строки финансирования за {group[0]} год.')
+
+    if len(active) == len(incoming) == 1 and pending and available:
+        index, _ = pending.popitem()
+        _, matches[index] = available.popitem()
+
+    updated = sum(apply_portal_update(row, incoming[index]) for index, row in matches.items())
+    for values in pending.values():
+        BudgetCosts.objects.create(plan_item=plan_item, status=PlanItemStatus.ACTIVE, **values)
+    return len(pending), updated
+
+
 def sync_plan_items_from_data(purchase_master, result_data, log=None):
     """
     Идемпотентно создаёт/обновляет PlanItem+PlanItemDetail+BudgetCosts из result_data,
@@ -91,6 +132,7 @@ def sync_plan_items_from_data(purchase_master, result_data, log=None):
     }
 
     with transaction.atomic():
+        type(purchase_master).objects.select_for_update().get(pk=purchase_master.pk)
         for numer, raw_item in enumerate(result_data, start=1):
             external_item = dict(raw_item)  # не мутируем данные вызывающего кода
             purchases_item_id = external_item.get('id')
@@ -100,16 +142,19 @@ def sync_plan_items_from_data(purchase_master, result_data, log=None):
                 stats['skipped'] += 1
                 continue
 
-            local_plan_item = PlanItem.objects.filter(num=num, is_active=True).first()
-            if not local_plan_item:
+            local_plan_item = PlanItem.objects.select_for_update().filter(num=num, is_public=True).first()
+            is_new = local_plan_item is None
+            changed = False
+            if is_new:
                 local_plan_item = PlanItem.objects.create(
                     plan_purchase=purchase_master, num=num, is_public=True, is_active=True,
                 )
                 stats['imported'] += 1
-            else:
-                stats['updated'] += 1
+            elif not local_plan_item.is_active:
+                local_plan_item.is_active = True
+                local_plan_item.save(update_fields=['is_active', 'updated_at'])
+                changed = True
 
-            external_item['plan_item'] = local_plan_item.id
             external_item['purchases_item_id'] = purchases_item_id
             plan_item_serializer = PlanItemDetailImportSerializer(data=external_item)
             if not plan_item_serializer.is_valid():
@@ -119,13 +164,25 @@ def sync_plan_items_from_data(purchase_master, result_data, log=None):
                     num, purchases_item_id, plan_item_serializer.errors, external_item,
                 )
                 plan_item_serializer.is_valid(raise_exception=True)
-            plan_item_serializer.save()
+            detail_data = dict(plan_item_serializer.validated_data)
+            for key in ('plan_item', 'status'):
+                detail_data.pop(key, None)
+            active_details = list(local_plan_item.details.filter(status=PlanItemStatus.ACTIVE)[:2])
+            if len(active_details) > 1:
+                raise ValidationError(f'{num}: найдено несколько действующих версий позиции плана.')
+            if active_details:
+                changed = apply_portal_update(active_details[0], detail_data) or changed
+            else:
+                PlanItemDetail.objects.create(
+                    plan_item=local_plan_item, status=PlanItemStatus.ACTIVE, **detail_data,
+                )
+                changed = True
 
             budget_costs_data = external_item.get('budget_costs') or []
             if budget_costs_data:
-                for bc_item in budget_costs_data:
-                    bc_item['plan_item'] = local_plan_item.id
-                bc_serializer = BudgetCostsImportSerializer(data=budget_costs_data, many=True)
+                bc_serializer = BudgetCostsImportSerializer(data=[
+                    {'purchases_items_id': purchases_item_id, **row} for row in budget_costs_data
+                ], many=True)
                 if not bc_serializer.is_valid():
                     logger.error(
                         "Синхронизация: BudgetCosts не прошёл валидацию, num=%s purchases_item_id=%s "
@@ -133,12 +190,22 @@ def sync_plan_items_from_data(purchase_master, result_data, log=None):
                         num, purchases_item_id, bc_serializer.errors, budget_costs_data,
                     )
                     bc_serializer.is_valid(raise_exception=True)
-                saved_bc_objects = bc_serializer.save()
-                for bc_obj in saved_bc_objects:
-                    if bc_obj.created_at == bc_obj.changed_at:
-                        stats['budget_imported'] += 1
-                    else:
-                        stats['budget_updated'] += 1
+                allowed_fields = {
+                    'purchases_items_id', 'cost', 'functional_code', 'functional_class',
+                    'department_code', 'economic_code', 'economic_class', 'program_code',
+                    'program_class', 'budget_code', 'budget_code_name', 'unk', 'tk_id', 'year',
+                }
+                financing = [
+                    {key: value for key, value in row.items() if key in allowed_fields}
+                    for row in bc_serializer.validated_data
+                ]
+                imported, updated = _sync_budget_costs(local_plan_item, financing)
+                stats['budget_imported'] += imported
+                stats['budget_updated'] += updated
+                changed = changed or bool(imported or updated)
+
+            if changed and not is_new:
+                stats['updated'] += 1
 
             if numer % 100 == 0 or numer == total:
                 log(f'  [{numer}/{total}] обработано (создано {stats["imported"]}, обновлено {stats["updated"]})')
@@ -153,8 +220,12 @@ def sync_plan_items_from_data(purchase_master, result_data, log=None):
 
         if items_to_extinguish:
             PlanItem.objects.filter(id__in=items_to_extinguish).update(is_active=False)
-            PlanItemDetail.objects.filter(plan_item_id__in=items_to_extinguish).update(status=PlanItemStatus.ARCHIVE)
-            BudgetCosts.objects.filter(plan_item_id__in=items_to_extinguish).update(status=PlanItemStatus.ARCHIVE)
+            PlanItemDetail.objects.filter(
+                plan_item_id__in=items_to_extinguish, status=PlanItemStatus.ACTIVE,
+            ).update(status=PlanItemStatus.ARCHIVE)
+            BudgetCosts.objects.filter(
+                plan_item_id__in=items_to_extinguish, status=PlanItemStatus.ACTIVE,
+            ).update(status=PlanItemStatus.ARCHIVE)
             stats['archived'] = len(items_to_extinguish)
             log(f'  Заархивировано (пропали с портала): {len(items_to_extinguish)}')
 

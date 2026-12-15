@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.db import models
 
@@ -86,11 +87,48 @@ class Contract(models.Model):
         никакой придуманной математики переноса остатков, только то, что есть в БД
         (см. ContractQuarterlyFinance, Этап 4.3 — ручная корректировка планового значения
         специалистом вместо автоматического прогноза)."""
-        from django.db.models import Sum
-        records = self.quarterly_finances.values('year', 'quarter').annotate(
-            planned_cost=Sum('planned_cost'), actual_cost=Sum('actual_cost'),
-        ).order_by('year', 'quarter')
-        return list(records)
+        records = list(self.quarterly_finances.all())
+        overrides = {
+            (row.year, row.quarter, row.economic_class_id, row.internal_economic_class_id)
+            for row in records if row.economic_class_id or row.internal_economic_class_id
+        }
+        detailed_periods = {(row.year, row.quarter) for row in records if row.contract_item_id}
+        preserved_periods = {
+            (row.year, row.quarter) for row in records
+            if row.actual_cost and (row.economic_class_id or row.internal_economic_class_id)
+        }
+        item_codes = {
+            item.pk: (
+                item.plan_share.budget_cost.economic_class_id,
+                item.plan_share.budget_cost.internal_economic_class_id,
+            )
+            for item in self.items.all() if overrides
+        }
+        totals = {}
+        for row in records:
+            period = (row.year, row.quarter)
+            total = totals.setdefault(period, {
+                'year': row.year, 'quarter': row.quarter,
+                'planned_cost': Decimal('0'), 'actual_cost': Decimal('0'),
+            })
+            codes = item_codes.get(row.contract_item_id)
+            if not codes or (*period, *codes) not in overrides:
+                total['planned_cost'] += row.planned_cost
+            if (
+                row.contract_item_id or row.economic_class_id or row.internal_economic_class_id
+                or period not in detailed_periods
+            ):
+                total['actual_cost'] += row.actual_cost
+        if preserved_periods:
+            paid = {}
+            for payment in self.treasury_payments.all():
+                period = (payment.payment_year, payment.quarter)
+                if period in preserved_periods:
+                    amount = -payment.amount if payment.kind_id and payment.kind.is_refund else payment.amount
+                    paid[period] = paid.get(period, Decimal('0')) + amount
+            for period, amount in paid.items():
+                totals[period]['actual_cost'] = amount
+        return [totals[period] for period in sorted(totals)]
     #     # Корректировка IV квартала: жесткая увязка "Остаток от договора"
     #     spent_q1_q3 = result['Q1']['actual_spent'] + result['Q2']['actual_spent'] + result['Q3']['dynamic_forecast']
     #     result['Q4']['dynamic_forecast'] = round(total_contract_cost - spent_q1_q3, 2)

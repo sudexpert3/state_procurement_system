@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 
 import { toast } from "sonner";
 
+import { invalidateContractPayments } from "@/services/payments";
 import { rqClient } from "@/shared/api/instance";
 
 export const usePaymentsDelete = (invalidate: () => void) => {
@@ -17,6 +18,7 @@ export const usePaymentsDelete = (invalidate: () => void) => {
           onSuccess: () => {
             setDeletingId(null);
             invalidate();
+            invalidateContractPayments();
             toast.success("Платёж удалён");
           },
           onError: () => {

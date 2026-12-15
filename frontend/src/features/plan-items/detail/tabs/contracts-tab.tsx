@@ -1,10 +1,15 @@
-import type { PlanItemFull } from "@/shared/api/schema";
+import type { Contract, PlanItemFull } from "@/shared/api/schema";
 
 import { useMemo, useState } from "react";
 
+import { PencilIcon } from "lucide-react";
+
 import { useCurrentUser } from "@/services/auth";
-import { ContractForm, ContractRegistration } from "@/services/contracts";
-import { ContractDetailBody } from "@/services/contracts";
+import {
+  ContractDetailBody,
+  ContractForm,
+  ContractRegistration,
+} from "@/services/contracts";
 import { SectionCard } from "@/shared/components/section-card";
 import { Button } from "@/shared/components/ui/button";
 import { CardContent } from "@/shared/components/ui/card";
@@ -30,7 +35,7 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
   const { contracts, isLoading, selectedContract, setSelectedId } =
     usePlanItemContracts(plan.id);
 
-  const [createOpen, setCreateOpen] = useState(false);
+  const [editor, setEditor] = useState<{ item: Contract | null } | null>(null);
   const { data: user } = useCurrentUser();
   const canEdit = user?.role === "ADMIN_MAIN" || user?.role === "FINANCIER";
   const planTotal = Number(plan.aggregated_cost?.total_cost ?? 0);
@@ -44,31 +49,42 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
     <SectionCard title="Договоры">
       <CardContent className="space-y-4 px-2">
         {canEdit && (
-          <Button onClick={() => setCreateOpen(true)}>Добавить договор</Button>
+          <Button onClick={() => setEditor({ item: null })}>
+            Добавить договор
+          </Button>
         )}
         <Drawer
-          open={createOpen}
-          onOpenChange={setCreateOpen}
+          open={editor !== null}
+          onOpenChange={(open) => {
+            if (!open) setEditor(null);
+          }}
           direction="right">
           <DrawerContent className="h-full data-[vaul-drawer-direction=right]:w-full data-[vaul-drawer-direction=right]:sm:max-w-[72rem]">
             <DrawerHeader>
-              <DrawerTitle>Новый договор</DrawerTitle>
+              <DrawerTitle>
+                {editor?.item
+                  ? `Редактирование договора № ${editor.item.number}`
+                  : "Новый договор"}
+              </DrawerTitle>
             </DrawerHeader>
-            <ContractForm
-              item={null}
-              initialPlan={{
-                id: plan.id,
-                num: plan.num,
-                buyer_detail: plan.buyer_detail as unknown as {
-                  id: number;
-                } | null,
-              }}
-              onCancel={() => setCreateOpen(false)}
-              onSuccess={(contract) => {
-                setSelectedId(contract.id);
-                setCreateOpen(false);
-              }}
-            />
+            {editor && (
+              <ContractForm
+                item={editor.item}
+                initialPlan={{
+                  id: plan.id,
+                  plan_purchase: plan.plan_purchase,
+                  num: plan.num,
+                  buyer_detail: plan.buyer_detail as unknown as {
+                    id: number;
+                  } | null,
+                }}
+                onCancel={() => setEditor(null)}
+                onSuccess={(contract) => {
+                  setSelectedId(contract.id);
+                  setEditor(null);
+                }}
+              />
+            )}
           </DrawerContent>
         </Drawer>
         {isLoading ? (
@@ -104,6 +120,20 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
 
             {selectedContract ? (
               <div className="rounded-md border">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+                  <h3 className="font-medium">
+                    Договор № {selectedContract.number}
+                  </h3>
+                  {canEdit && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setEditor({ item: selectedContract })}>
+                      <PencilIcon size={16} aria-hidden="true" />
+                      Редактировать договор
+                    </Button>
+                  )}
+                </div>
                 {canEdit && !selectedContract.contract_date && (
                   <div className="bg-yellow-50 p-2">
                     <ContractRegistration
@@ -112,7 +142,7 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
                     />
                   </div>
                 )}
-                <ContractDetailBody contract={selectedContract} />
+                <ContractDetailBody contract={selectedContract} plan={plan} />
               </div>
             ) : (
               contracts.length > 1 && (

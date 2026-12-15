@@ -2,6 +2,7 @@ import os
 import tempfile
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, PolymorphicProxySerializer
@@ -12,7 +13,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from core.choices import ChangeRequestKind
-from procurement.models import ChangeRequest, PlanItem
+from procurement.models import ChangeRequest, PlanItem, PlanItemDetail
 from procurement.permissions import has_capability
 from procurement.serializers import (
     ChangeRequestSerializer, ChangeRequestCreateSerializer, RejectSerializer,
@@ -24,6 +25,7 @@ from procurement.serializers import (
 )
 from procurement.services import change_requests as cr_service
 from procurement.services import fin_file_parser
+from procurement.services.goszakupki_push import push_change_request
 
 # forecast() отдаёт одну из 5 разных форм ответа в зависимости от ChangeRequest.kind (см.
 # services/change_requests.py::compute_forecast docstring) — без этой аннотации
@@ -60,7 +62,11 @@ class ChangeRequestViewSet(viewsets.ModelViewSet):
     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
     """
-    queryset = ChangeRequest.objects.select_related('plan_item').all()
+    queryset = ChangeRequest.objects.select_related('plan_item').annotate(
+        portal_status=Subquery(PlanItemDetail.objects.filter(
+            change_request_id=OuterRef('pk'),
+        ).order_by('-pk').values('status')[:1]),
+    )
     serializer_class = ChangeRequestSerializer
     permission_classes = [AllowAny]  # как и весь остальной API — авторизация отложена (Этап 7)
     filter_backends = [DjangoFilterBackend]
@@ -69,7 +75,21 @@ class ChangeRequestViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('budget_limit_correction_preview', 'budget_limit_correction'):
             return [has_capability('budget_limit_correction')()]
+        if self.action == 'send_to_portal':
+            return [has_capability('send_plan_to_portal')()]
         return [AllowAny()]
+
+    @extend_schema(request=None, responses=ChangeRequestSerializer)
+    @action(detail=True, methods=['post'], url_path='send-to-portal')
+    def send_to_portal(self, request, pk=None):
+        change_request = self.get_object()
+        try:
+            push_change_request(change_request)
+        except ValueError as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            return Response({'detail': str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(self.get_serializer(self.get_object()).data)
 
     def create(self, request, *args, **kwargs):
         serializer = ChangeRequestCreateSerializer(data=request.data)

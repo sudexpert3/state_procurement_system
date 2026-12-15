@@ -2,6 +2,7 @@ import type { PlanItemFull } from "@/shared/api/schema";
 
 import { useParams } from "react-router";
 
+import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { Card } from "@/shared/components/ui/card";
 import {
@@ -14,13 +15,16 @@ import {
 import { PlanItemDetailSkeleton } from "./components/plan-item-detail-skeleton";
 import { SubjectInfoCard } from "./components/subject-info-card";
 import { ChangeRequestTab } from "./tabs/change-request-tab";
+import { PlanDataEditor } from "./tabs/change-request-tab/draft-editor";
 import { ContractsTab } from "./tabs/contracts-tab";
+import { DataChangesTab } from "./tabs/data-changes-tab";
 import { HistoryTab } from "./tabs/history-tab";
 import { InfoTab } from "./tabs/info-tab";
 import { PaymentsTab } from "./tabs/payments-tab";
 
 const PlanItemDetailPage = () => {
   const { id } = useParams();
+  const { data: user } = useCurrentUser();
 
   const { data, isLoading, isError } = rqClient.useQuery(
     "get",
@@ -30,6 +34,11 @@ const PlanItemDetailPage = () => {
     },
   );
   const plan = data as unknown as PlanItemFull | undefined;
+  const isInternal =
+    plan?.is_public === false && plan.num?.includes("-INTERNAL-");
+  const canEdit =
+    plan?.is_active !== false &&
+    (user?.role === "ADMIN_MAIN" || user?.role === "FINANCIER");
   // const plan2 = planItemDetailMock.find((p) => String(p.id) === id);
 
   if (isError) {
@@ -59,7 +68,7 @@ const PlanItemDetailPage = () => {
             <Card className="gap-0 p-0 ring-0">
               <TabsList
                 variant="line"
-                className="bg-accent w-full justify-start border-b group-data-horizontal/tabs:h-11">
+                className="bg-accent w-full justify-start overflow-x-auto overflow-y-hidden border-b group-data-horizontal/tabs:h-11">
                 <TabsTrigger
                   value="info"
                   className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
@@ -91,10 +100,17 @@ const PlanItemDetailPage = () => {
                   История реализации
                 </TabsTrigger>
                 <TabsTrigger
-                  value="change-request"
+                  value="data-changes"
                   className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
-                  Заявка на изменение
+                  История изменений
                 </TabsTrigger>
+                {(!isInternal || canEdit) && (
+                  <TabsTrigger
+                    value="change-request"
+                    className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
+                    {isInternal ? "Редактирование" : "Заявка на изменение"}
+                  </TabsTrigger>
+                )}
               </TabsList>
             </Card>
 
@@ -111,15 +127,26 @@ const PlanItemDetailPage = () => {
             </TabsContent>
 
             <TabsContent value="payments">
-              <PaymentsTab planItemId={plan.id} />
+              <PaymentsTab plan={plan} />
             </TabsContent>
 
             <TabsContent value="history">
               <HistoryTab planItemId={plan.id} />
             </TabsContent>
 
+            <TabsContent value="data-changes">
+              <DataChangesTab key={plan.id} planItemId={plan.id} />
+            </TabsContent>
+
             <TabsContent value="change-request">
-              <ChangeRequestTab planItemId={plan.id} />
+              {isInternal ? (
+                canEdit && <PlanDataEditor planItemId={plan.id} />
+              ) : (
+                <ChangeRequestTab
+                  planItemId={plan.id}
+                  isPublic={plan.is_public !== false}
+                />
+              )}
             </TabsContent>
           </Tabs>
         </div>

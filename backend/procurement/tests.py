@@ -1,6 +1,8 @@
+from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.test import TestCase
@@ -15,6 +17,7 @@ from procurement.models import (
     PlanItem, PlanItemDetail, BudgetCosts, PlanShare, Department, Contract, ContractItem,
     Supplier, Purchases, ChangeRequest, BudgetQuarterlyLimit, InternalEconomicClassifier,
     TreasuryPayment, KindOfPayment, ContractQuarterlyFinance, Buyer, DepartmentArticleLimit,
+    PlanItemChange, ExternalEconomicCode,
 )
 from procurement.serializers.planShare import PlanShareSerializer
 from procurement.serializers.planItemDetail import PlanItemDetailSerializer
@@ -28,6 +31,7 @@ from procurement.services import change_requests as cr_service
 from procurement.services.budget_execution_report import compute_budget_execution_report
 from procurement.services.multi_year_reservation import compute_reserved_amount, compute_available_for_distribution
 from procurement.services import goszakupki_push
+from procurement.services.goszakupki_sync import sync_plan_items_from_data
 from procurement.services import department_limits as department_limits_service
 from procurement.services.general_money_report import compute_general_money_report
 
@@ -828,7 +832,7 @@ class TreasuryPaymentAutoRecomputeTestCase(TestCase):
         cqf = ContractQuarterlyFinance.objects.get(contract=self.contract, contract_item__isnull=True)
         self.assertEqual(cqf.quarter, QuarterTypes.Q1)
         self.assertEqual(cqf.year, 2026)
-        self.assertEqual(cqf.planned_cost, Decimal('300.00'))
+        self.assertEqual(cqf.planned_cost, Decimal('0'))
         self.assertEqual(cqf.actual_cost, Decimal('300.00'))
 
     def test_second_payment_updates_existing_row_net_of_refund(self):
@@ -864,6 +868,37 @@ class TreasuryPaymentAutoRecomputeTestCase(TestCase):
         payment.delete()
         cqf = ContractQuarterlyFinance.objects.get(contract=self.contract, contract_item__isnull=True)
         self.assertEqual(cqf.actual_cost, Decimal('0'))
+
+    def test_quarter_plan_can_be_entered_before_payment_and_survives_payment_move(self):
+        response = self.client.post(
+            '/api/contract_quarterly_finance/',
+            {
+                'contract': self.contract.pk, 'year': 2026, 'quarter': QuarterTypes.Q1,
+                'planned_cost': '150.00',
+            },
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 201, response.json())
+        plan = ContractQuarterlyFinance.objects.get(pk=response.json()['id'])
+        self.assertEqual(plan.actual_cost, Decimal('0'))
+
+        payment = TreasuryPayment.objects.create(
+            amount=Decimal('100.00'), kind=self.kind_normal, contract=self.contract,
+            payment_year=2026, payment_date=date(2026, 2, 1),
+            program_class=None,
+        )
+        plan.refresh_from_db()
+        self.assertEqual(plan.actual_cost, Decimal('100.00'))
+        self.assertEqual(plan.planned_cost, Decimal('150.00'))
+
+        payment.payment_date = payment.payment_date.replace(month=4)
+        payment.save()
+        plan.refresh_from_db()
+        self.assertEqual(plan.actual_cost, Decimal('0'))
+        self.assertEqual(plan.planned_cost, Decimal('150.00'))
+        second = ContractQuarterlyFinance.objects.get(contract=self.contract, quarter=QuarterTypes.Q2)
+        self.assertEqual(second.actual_cost, Decimal('100.00'))
+        self.assertEqual(second.planned_cost, Decimal('0'))
 
     def test_payment_mirrored_from_import_does_not_duplicate_breakdown_row(self):
         """Баг найден 2026-11-18 (сообщение фронтенда): import_reestr26.py зеркалирует импортные
@@ -904,7 +939,7 @@ class TreasuryPaymentAutoRecomputeTestCase(TestCase):
         # Унаследованный дубль (созданный до фикса) должен удаляться при следующем пересчёте.
         ContractQuarterlyFinance.objects.create(
             contract=self.contract, contract_item=None, quarter=QuarterTypes.Q1, year=2026,
-            planned_cost=Decimal('300.00'), actual_cost=Decimal('300.00'),
+            actual_cost=Decimal('300.00'),
         )
         TreasuryPayment.objects.create(
             amount=Decimal('0.01'), kind=self.kind_refund, contract=self.contract,
@@ -972,7 +1007,7 @@ class ContractQuarterlyFinanceSerializerValidationTestCase(TestCase):
         cqf.refresh_from_db()
         self.assertEqual(cqf.planned_cost, Decimal('40.00'))
 
-    def test_actual_cost_overspend_rejected(self):
+    def test_manual_actual_cost_rejected(self):
         cqf = ContractQuarterlyFinance.objects.create(
             contract=self.contract, quarter=QuarterTypes.Q1, year=2026,
             planned_cost=Decimal('25.00'), actual_cost=Decimal('0'),
@@ -980,6 +1015,154 @@ class ContractQuarterlyFinanceSerializerValidationTestCase(TestCase):
         serializer = ContractQuarterlyFinanceSerializer(cqf, data={'actual_cost': '150.00'}, partial=True)
         self.assertFalse(serializer.is_valid())
         self.assertIn('actual_cost', serializer.errors)
+
+
+class ContractSpecificationAndCodedPlanTestCase(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.api = APIClient()
+        self.api.force_authenticate(get_user_model().objects.create_superuser(username='finance-test'))
+        self.supplier = Supplier.objects.create(name='Поставщик', unp='123456789')
+        self.kind = KindOfPayment.objects.create(name='Оплата по договору')
+        plan = Purchases.objects.create(year=2027)
+        self.position = PlanItem.objects.create(plan_purchase=plan, num='2027-TEST-1', is_public=True)
+        department = Department.objects.create(full_name='Управление', short_name='Упр')
+        self.shares = []
+        for economic, internal in [('1 10 03 99', '1100303025'), ('1 10 05 00', '1100401064')]:
+            budget = BudgetCosts.objects.create(
+                plan_item=self.position, year=2027, purchases_items_id=1,
+                status=PlanItemStatus.ACTIVE, cost=Decimal('100'),
+                economic_class=ExternalEconomicCode.objects.create(code_api=economic),
+                internal_economic_class=InternalEconomicClassifier.objects.create(code=internal),
+            )
+            self.shares.append(PlanShare.objects.create(
+                budget_cost=budget, department=department, shared_cost=Decimal('100'),
+            ))
+        self.contract_body = {
+            'number': 'M-2027', 'supplier': self.supplier.pk, 'total_cost': '100.00',
+            'plan_item': self.position.pk, 'planned_delivery_date': '2027-12-31',
+        }
+
+    @staticmethod
+    def specification(share, amount):
+        return {
+            'plan_share': share.pk, 'title': 'Строка', 'contract_amount': '1',
+            'contract_cost': amount,
+        }
+
+    def test_contract_saves_specification_and_rejects_excess_atomically(self):
+        first, second = self.shares
+        response = self.api.post('/api/contracts/', {
+            **self.contract_body, 'specification': [self.specification(first, '60')],
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['items'][0]['year'], 2027)
+        contract_id = response.data['id']
+        url = f'/api/contracts/{contract_id}/'
+        response = self.api.patch(url, {
+            'number': 'Проверка отката', 'specification': [self.specification(second, '41')],
+        }, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        contract = Contract.objects.get(pk=contract_id)
+        self.assertEqual(contract.number, 'M-2027')
+        self.assertEqual(contract.items.count(), 1)
+
+        response = self.api.patch(url, {
+            'specification': [self.specification(second, '40')],
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(response.data['items']), 2)
+
+    def test_two_plans_and_one_actual_for_the_same_quarter(self):
+        response = self.api.post('/api/contracts/', self.contract_body, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        contract_id = response.data['id']
+        plan_url = '/api/contract_quarterly_finance/'
+        plan_ids = []
+        for share, amount in zip(self.shares, ('30', '50')):
+            budget = share.budget_cost
+            response = self.api.post(plan_url, {
+                'contract': contract_id, 'year': 2027, 'quarter': 'Q1', 'planned_cost': amount,
+                'economic_class': budget.economic_class_id,
+                'internal_economic_class': budget.internal_economic_class_id,
+            }, format='json')
+            self.assertEqual(response.status_code, 201, response.data)
+            plan_ids.append(response.data['id'])
+
+        payment = {
+            'contract': contract_id, 'kind': self.kind.pk, 'payment_date': '2027-03-15',
+            'payment_year': 2027, 'amount': '10', 'program_class': None,
+        }
+        response = self.api.post('/api/payments/', payment, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        budget = self.shares[1].budget_cost
+        response = self.api.post('/api/payments/', {
+            **payment, 'internal_economic_class': budget.internal_economic_class_id,
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['economic_class'], budget.economic_class_id)
+        response = self.api.patch(f'{plan_url}{plan_ids[1]}/', {
+            'planned_cost': '45',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['actual_cost'], '10.00')
+        self.assertEqual(response.data['planned_cost'], '45.00')
+        first = self.api.get(f'{plan_url}{plan_ids[0]}/')
+        self.assertEqual(first.data['actual_cost'], '0.00')
+
+    def test_edit_and_remove_specification_preserves_quarterly_plan(self):
+        first, second = self.shares
+        PlanItemDetail.objects.create(
+            plan_item=self.position, num=self.position.num, title='Название из ГПЗ',
+            status=PlanItemStatus.ACTIVE,
+        )
+        new_line = self.specification(first, '60')
+        new_line.pop('title')
+        response = self.api.post('/api/contracts/', {
+            **self.contract_body,
+            'specification': [new_line, self.specification(second, '40')],
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        contract = Contract.objects.get(pk=response.data['id'])
+        first_line = contract.items.get(plan_share=first)
+        second_line = contract.items.get(plan_share=second)
+        self.assertEqual(first_line.title, 'Название из ГПЗ')
+        ContractQuarterlyFinance.objects.create(
+            contract=contract, contract_item=second_line, year=2027, quarter='Q1',
+            planned_cost=Decimal('15.00'), actual_cost=Decimal('7.00'),
+        )
+
+        updated_line = {
+            **self.specification(first, '70'), 'id': first_line.pk,
+            'title': 'Название в договоре', 'contract_amount': '2.500',
+        }
+        url = f'/api/contracts/{contract.pk}/'
+        response = self.api.patch(url, {
+            'specification': [updated_line],
+            'removed_specification_ids': [second_line.pk],
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([line['id'] for line in response.data['items']], [first_line.pk])
+        first_line.refresh_from_db()
+        self.assertEqual(first_line.title, 'Название в договоре')
+        self.assertEqual(first_line.contract_amount, Decimal('2.500'))
+        self.assertEqual(first_line.contract_cost, Decimal('70.00'))
+        finance = contract.quarterly_finances.get()
+        self.assertIsNone(finance.contract_item_id)
+        self.assertEqual(finance.internal_economic_class_id, second.budget_cost.internal_economic_class_id)
+        self.assertEqual(finance.planned_cost, Decimal('15.00'))
+        self.assertEqual(finance.actual_cost, Decimal('7.00'))
+
+        other = Contract.objects.create(
+            number='OTHER', supplier=self.supplier, total_cost=Decimal('100'),
+            planned_delivery_date='2027-12-31',
+        )
+        response = self.api.patch(f'/api/contracts/{other.pk}/', {
+            'removed_specification_ids': [first_line.pk],
+        }, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertTrue(contract.items.filter(pk=first_line.pk).exists())
 
 
 class ContractGetQuarterlyFinanceTestCase(TestCase):
@@ -1294,6 +1477,14 @@ class GoszakupkiPushTestCase(TestCase):
     def test_update_when_purchases_item_id_present(self, mock_api_cls):
         self.detail.purchases_item_id = 555
         self.detail.save(update_fields=['purchases_item_id'])
+        request = cr_service.create_change_request(self.plan_item, ChangeRequestKind.PLAN_ITEM_CHANGE)
+        request.draft_details.update(title='Новая редакция')
+        request.draft_budget_costs.update(cost=Decimal('1200.00'))
+        cr_service.submit(request)
+        cr_service.approve(request)
+        self.detail.refresh_from_db()
+        self.assertEqual(self.detail.status, PlanItemStatus.ACTIVE)
+        self.assertEqual(self.detail.title, 'Тестовая позиция для push')
         mock_client = mock_api_cls.return_value
         mock_client.put_data.return_value = ({'id': 555}, {})
 
@@ -1301,6 +1492,10 @@ class GoszakupkiPushTestCase(TestCase):
 
         mock_client.put_data.assert_called_once()
         self.assertEqual(mock_client.put_data.call_args[0][0], '/purchase/update-item/555')
+        self.assertEqual(mock_client.put_data.call_args[0][1]['title'], 'Новая редакция')
+        self.assertEqual(mock_client.put_data.call_args[0][1]['budget_costs'][0]['cost'], 1200)
+        self.assertEqual(request.draft_details.get().status, PlanItemStatus.UPLOAD)
+        self.assertFalse(PlanItemChange.objects.exists())
         self.assertEqual(result['action'], 'update')
         mock_client.post_data.assert_not_called()
 
@@ -3068,6 +3263,95 @@ class PlanItemCreateWithFinancingTestCase(TestCase):
         self.assertFalse(PlanShare.objects.exists())
 
 
+class PlanItemDataChangesTestCase(TestCase):
+    def setUp(self):
+        self.plan = Purchases.objects.create(year=2027, purchase_id=107, is_draft=0)
+        self.item = {
+            'id': 42, 'purchases_id': 107, 'num': '2027-102377498-42',
+            'title': 'Первая редакция', 'okrb': '26.20.11.000', 'okrb_title': 'Компьютеры',
+            'val_type': '796', 'val_amount': '1.000', 'procedure_months': [2, 1],
+            'unp_budget': '102377498',
+        }
+        row = {
+            'purchases_items_id': 42, 'year': 2027, 'budget_code': 1, 'cost': '100.00',
+            'functional_code': '03 12 00 039', 'economic_code': '1 10 10 99',
+            'program_code': '099 00',
+        }
+        self.item['budget_costs'] = [
+            row, {**row, 'year': 2028}, {**row, 'program_code': '098 00'},
+            {**row, 'economic_code': '1 10 11 99'},
+        ]
+        sync_plan_items_from_data(self.plan, [self.item])
+        self.position = PlanItem.objects.get(num=self.item['num'])
+        self.detail = self.position.details.get()
+
+    def test_portal_updates_active_records_and_keeps_financing_links(self):
+        row = self.position.budget_costs.get(
+            year=2027, program_code='099 00', economic_code='1 10 10 99',
+        )
+        department = Department.objects.create(full_name='Держатель', short_name='Держатель')
+        share = PlanShare.objects.create(
+            budget_cost=row, department=department, shared_cost=Decimal('25.00'),
+            status=PlanItemStatus.ACTIVE,
+        )
+        PlanItemDetail.objects.create(
+            plan_item=self.position, num=self.position.num, title='Архив', status=PlanItemStatus.ARCHIVE,
+        )
+        self.item['title'] = 'Вторая редакция'
+        self.item['procedure_months'] = [1, 2]
+        original_row = self.item['budget_costs'][0]
+        original_row.update(functional_code='03 12 00 751', cost='125.00')
+        self.item['budget_costs'].reverse()
+        sync_plan_items_from_data(self.plan, [self.item])
+        sync_plan_items_from_data(self.plan, [self.item])
+
+        self.assertEqual(self.position.details.get(status=PlanItemStatus.ACTIVE).pk, self.detail.pk)
+        self.assertEqual(self.position.details.get(status=PlanItemStatus.ARCHIVE).title, 'Архив')
+        row.refresh_from_db()
+        share.refresh_from_db()
+        self.assertEqual(row.functional_code, '03 12 00 751')
+        self.assertEqual(row.cost, Decimal('125.00'))
+        self.assertEqual(share.budget_cost_id, row.pk)
+        self.assertEqual(self.position.budget_costs.count(), 4)
+        self.assertEqual(self.position.data_changes.count(), 2)
+        response = self.client.get(f'/api/plan_items/{self.position.pk}/data-changes/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 2)
+        financing, detail = response.data['results']
+        self.assertEqual(financing['target_id'], row.pk)
+        self.assertIn('functional_code', {entry['field'] for entry in financing['changes']})
+        self.assertEqual([entry['field'] for entry in detail['changes']], ['title'])
+
+    def test_roles_and_published_fields_are_checked_on_server(self):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        url = f'/api/plan_items_details/{self.detail.pk}/'
+        self.assertEqual(client.patch(url, {'title': 'Правка'}, format='json').status_code, 403)
+        user = get_user_model().objects.create_user(username='audit-editor')
+        client.force_authenticate(user)
+        self.assertEqual(client.patch(url, {'title': 'Правка'}, format='json').status_code, 403)
+        user.profile.role = UserRoleType.FINANCIER
+        user.profile.save(update_fields=['role'])
+        self.assertEqual(client.patch(url, {'title': 'Правка'}, format='json').status_code, 400)
+        self.assertFalse(self.position.data_changes.exists())
+
+        internal = PlanItem.objects.create(plan_purchase=self.plan, is_public=False)
+        detail = PlanItemDetail.objects.create(
+            plan_item=internal, num=internal.num, title='Было', status=PlanItemStatus.ACTIVE,
+        )
+        row = BudgetCosts.objects.create(
+            plan_item=internal, purchases_items_id=0, status=PlanItemStatus.ACTIVE, cost=Decimal('5.00'),
+        )
+        detail_url = f'/api/plan_items_details/{detail.pk}/'
+        budget_url = f'/api/budget_costs/{row.pk}/'
+        self.assertEqual(client.patch(detail_url, {'title': 'Стало'}, format='json').status_code, 200)
+        for _ in range(2):
+            self.assertEqual(client.patch(budget_url, {'cost': '10.00'}, format='json').status_code, 200)
+        self.assertEqual(internal.data_changes.count(), 2)
+        self.assertTrue(all(event.author_id == user.pk for event in internal.data_changes.all()))
+
+
 class PlanItemDetailDirectEditTestCase(TestCase):
     """КРИТИЧНЫЙ БАГ (найден агентом-фронтендом, 2026-11-16): PlanItemDetailSerializer.update()
     принудительно сбрасывал status в DRAFT при ЛЮБОМ PATCH, даже не затрагивающем status вовсе
@@ -3100,6 +3384,8 @@ class PlanItemDetailDirectEditTestCase(TestCase):
         client = APIClient()
         edit_url = f'/api/plan_items_details/{self.detail.pk}/'
         card_url = f'/api/plan_items/{self.detail.plan_item_id}/'
+        user = get_user_model().objects.create_user(username='plan-editor', is_superuser=True)
+        client.force_authenticate(user)
 
         for department_ids in ([first.pk, second.pk], []):
             with self.subTest(department_ids=department_ids):
@@ -3110,6 +3396,7 @@ class PlanItemDetailDirectEditTestCase(TestCase):
                 self.assertEqual(response.data['status'], PlanItemStatus.ACTIVE)
                 self.assertEqual(response.data['buyer'], self.buyer_a.pk)
                 self.assertCountEqual(response.data['beneficiary_departments'], department_ids)
+                self.assertEqual(PlanItemChange.objects.first().author_id, user.pk)
 
                 card = client.get(card_url)
                 self.assertEqual(card.status_code, 200, card.data)
@@ -3117,6 +3404,54 @@ class PlanItemDetailDirectEditTestCase(TestCase):
                     [department['id'] for department in card.data['beneficiary_departments']],
                     department_ids,
                 )
+
+    def test_change_history_displays_related_names_for_existing_and_new_events(self):
+        from rest_framework.test import APIClient
+
+        department = Department.objects.create(full_name='Главное управление', short_name='ГУ')
+        self.detail.beneficiary_departments.add(department)
+        position_id = self.detail.plan_item_id
+        legacy_event = PlanItemChange.objects.create(
+            plan_item_id=position_id,
+            target=PlanItemChange.Target.DETAIL,
+            target_id=self.detail.pk,
+            source=PlanItemChange.Source.MANUAL,
+            changes=[
+                {
+                    'field': 'buyer', 'label': 'Закупщик',
+                    'old': None, 'new': self.buyer_a.pk,
+                },
+                {
+                    'field': 'beneficiary_departments', 'label': 'Подразделения-бенефициары',
+                    'old': [], 'new': [department.pk],
+                },
+            ],
+        )
+        client = APIClient()
+        user = get_user_model().objects.create_user(username='audit-editor', is_superuser=True)
+        client.force_authenticate(user)
+        response = client.patch(
+            f'/api/plan_items_details/{self.detail.pk}/',
+            {'buyer': self.buyer_b.pk, 'beneficiary_departments': []},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.buyer_b.shot_name = 'Новое имя в справочнике'
+        self.buyer_b.save(update_fields=['shot_name'])
+
+        history = client.get(f'/api/plan_items/{position_id}/data-changes/')
+        self.assertEqual(history.status_code, 200)
+        current, legacy = history.data['results']
+        self.assertEqual(legacy['id'], legacy_event.pk)
+        self.assertEqual(current['author_name'], user.username)
+        current_fields = {change['field']: change for change in current['changes']}
+        self.assertEqual(current_fields['buyer']['old'], self.buyer_a.pk)
+        self.assertEqual(current_fields['buyer']['old_display'], self.buyer_a.shot_name)
+        self.assertEqual(current_fields['buyer']['new_display'], 'Петров П.П. (PID)')
+        self.assertEqual(current_fields['beneficiary_departments']['old_display'], 'ГУ')
+        self.assertEqual(current_fields['beneficiary_departments']['new_display'], '')
+        self.assertEqual(legacy['changes'][0]['new_display'], self.buyer_a.shot_name)
+        self.assertEqual(legacy['changes'][1]['new_display'], 'ГУ')
 
     def test_patch_reaffirming_same_active_status_is_a_noop(self):
         serializer = PlanItemDetailSerializer(

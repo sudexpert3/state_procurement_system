@@ -2,26 +2,42 @@ import { useState } from "react";
 
 import { toast } from "sonner";
 
+import { useCurrentUser } from "@/services/auth";
 import {
   ChangeRequestActions,
   useCreateChangeRequest,
   usePlanItemChangeRequestsQuery,
 } from "@/services/change-requests";
+import { rqClient } from "@/shared/api/instance";
+import { queryClient } from "@/shared/api/query-client";
 import { SectionCard } from "@/shared/components/section-card";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
-import { DraftEditor } from "./draft-editor";
+import { PlanDataEditor } from "./draft-editor";
 import { ReasonDialog } from "./reason-dialog";
 
 type DialogState = "PLAN_ITEM_CHANGE" | "PLAN_ITEM_EXCLUSION" | null;
 
-export const ChangeRequestTab = ({ planItemId }: { planItemId: number }) => {
+export const ChangeRequestTab = ({
+  planItemId,
+  isPublic,
+}: {
+  planItemId: number;
+  isPublic: boolean;
+}) => {
   const [dialog, setDialog] = useState<DialogState>(null);
 
   const { data, isLoading } = usePlanItemChangeRequestsQuery(planItemId);
   const { create, isPending: isCreating } = useCreateChangeRequest();
+  const { data: user } = useCurrentUser();
+  const canSend =
+    user?.role === "ADMIN_MAIN" || user?.role === "MAIN_PURCHASER";
+  const send = rqClient.useMutation(
+    "post",
+    "/api/change_requests/{id}/send-to-portal/",
+  );
 
   const openRequest = data?.results.find(
     (item) => item.status === "DRAFT" || item.status === "ON_REVIEW",
@@ -71,7 +87,10 @@ export const ChangeRequestTab = ({ planItemId }: { planItemId: number }) => {
           <div className="flex flex-col gap-4 px-2 py-4">
             {openRequest.kind === "PLAN_ITEM_CHANGE" &&
               openRequest.status === "DRAFT" && (
-                <DraftEditor changeRequestId={openRequest.id} />
+                <PlanDataEditor
+                  changeRequestId={openRequest.id}
+                  showDistribution={!isPublic}
+                />
               )}
             <ChangeRequestActions item={openRequest} />
           </div>
@@ -82,16 +101,49 @@ export const ChangeRequestTab = ({ planItemId }: { planItemId: number }) => {
         <SectionCard title="История заявок по этой позиции">
           <div className="flex flex-col gap-2 px-2 py-4 text-sm">
             {history.map((item) => (
-              <div key={item.id} className="flex justify-between">
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2">
                 <span>
                   №{item.id} —{" "}
                   {item.kind === "PLAN_ITEM_CHANGE"
                     ? "изменение"
                     : "исключение"}
                 </span>
-                <span className="text-muted-foreground">
-                  {item.status_display}
-                </span>
+                {item.portal_status === "DRAFT_APPROVED" && canSend ? (
+                  <Button
+                    size="sm"
+                    disabled={send.isPending}
+                    onClick={() =>
+                      send.mutate(
+                        { params: { path: { id: item.id } } },
+                        {
+                          onSuccess: () => {
+                            void queryClient.invalidateQueries({
+                              queryKey: ["get", "/api/change_requests/"],
+                            });
+                            toast.success(
+                              "Черновик отправлен. Подпишите его ЭЦП на ЭТП.",
+                            );
+                          },
+                          onError: (error) =>
+                            handleHttpError(
+                              error,
+                              "Не удалось отправить черновик на ЭТП",
+                              true,
+                            ),
+                        },
+                      )
+                    }>
+                    Отправить на ЭТП
+                  </Button>
+                ) : (
+                  <span className="text-muted-foreground">
+                    {item.portal_status === "UPLOAD"
+                      ? "Отправлено на ЭТП"
+                      : item.status_display}
+                  </span>
+                )}
               </div>
             ))}
           </div>

@@ -465,6 +465,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/change_requests/{id}/send-to-portal/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * @description Общий движок одобрения изменений (Этап 2) — заявки на изменение/исключение позиции
+     *     плана (и в будущем, Этап 3.4 — на корректировку лимита от Казначейства) проходят через
+     *     один и тот же статусный цикл DRAFT -> ON_REVIEW -> APPROVED/REJECTED.
+     *
+     *     POST   /change_requests/            — создать (plan_item, kind, reason)
+     *     DELETE /change_requests/{id}/        — удалить черновик (только status=DRAFT, см. destroy())
+     *     POST   /change_requests/{id}/submit/   — отправить черновик на проверку
+     *     POST   /change_requests/{id}/approve/  — одобрить
+     *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
+     *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
+     *
+     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
+     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
+     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
+     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
+     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
+     */
+    post: operations["change_requests_send_to_portal_create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/change_requests/{id}/submit/": {
     parameters: {
       query?: never;
@@ -1547,6 +1581,26 @@ export interface paths {
     patch: operations["plan_items_partial_update"];
     trace?: never;
   };
+  "/api/plan_items/{id}/data-changes/": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * @description Эндпоинт управления неизменяемыми мастер-записями позиций годового плана ГПЗ.
+     *     Обеспечивает сквозной оперативный контроль лимитов и кассового исполнения обязательств.
+     */
+    get: operations["plan_items_data_changes_list"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/plan_items/create-with-financing/": {
     parameters: {
       query?: never;
@@ -2294,6 +2348,7 @@ export interface components {
       readonly created_at: string;
       /** Format: date-time */
       readonly changed_at: string;
+      readonly portal_status: string | null;
     };
     ChangeRequestForecast:
       | components["schemas"]["PlanItemChangeForecast"]
@@ -2320,6 +2375,14 @@ export interface components {
      * @enum {string}
      */
     ChangeRequestStatusEnum: "DRAFT" | "ON_REVIEW" | "APPROVED" | "REJECTED";
+    ChangedField: {
+      field: string;
+      label: string;
+      old: unknown;
+      new: unknown;
+      old_display?: string;
+      new_display?: string;
+    };
     /** @description Единый зарегистрированный договор ГКСЭ (Шапка + Аналитика) */
     Contract: {
       readonly id: number;
@@ -2368,6 +2431,8 @@ export interface components {
       /** Format: date-time */
       readonly created_at: string;
       readonly items: components["schemas"]["ContractItem"][];
+      specification?: components["schemas"]["ContractSpecificationLine"][];
+      removed_specification_ids?: number[];
       readonly payments: components["schemas"]["TreasuryPayment"][];
       readonly days_remaining: number;
       readonly is_urgent_warning: boolean;
@@ -2409,6 +2474,12 @@ export interface components {
       contract: number;
       /** Строка договора (подразделение) */
       contract_item?: number | null;
+      /** Экономический код */
+      economic_class?: number | null;
+      /** Код ЭКР внутренний */
+      internal_economic_class?: number | null;
+      readonly economic_class_detail: components["schemas"]["ExternalEconomicCode"];
+      readonly internal_economic_class_detail: components["schemas"]["InternalEconomicClassifier"];
       /** Квартал */
       quarter: components["schemas"]["QuarterF4aEnum"];
       /** Год */
@@ -2422,9 +2493,25 @@ export interface components {
        * Фактический расход (по платежным поручениям)
        * Format: decimal
        */
-      actual_cost?: string;
+      readonly actual_cost: string;
       /** Format: decimal */
       readonly remainder_cost: string;
+    };
+    ContractSpecificationLine: {
+      id?: number;
+      plan_share: number;
+      /** Наименование позиции, как в договоре */
+      title?: string | null;
+      /**
+       * Количество по договору
+       * Format: decimal
+       */
+      contract_amount: string;
+      /**
+       * Сумма по договору
+       * Format: decimal
+       */
+      contract_cost: string;
     };
     CostDetailResponseSchema: {
       /** Format: decimal */
@@ -2723,6 +2810,21 @@ export interface components {
       previous?: string | null;
       results: components["schemas"]["OverspendSummaryLine"][];
     };
+    PaginatedPlanItemChangeList: {
+      /** @example 123 */
+      count: number;
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?offset=400&limit=100
+       */
+      next?: string | null;
+      /**
+       * Format: uri
+       * @example http://api.example.org/accounts/?offset=200&limit=100
+       */
+      previous?: string | null;
+      results: components["schemas"]["PlanItemChange"][];
+    };
     PaginatedPlanItemDetailList: {
       /** @example 123 */
       count: number;
@@ -2952,6 +3054,7 @@ export interface components {
       readonly created_at?: string;
       /** Format: date-time */
       readonly changed_at?: string;
+      readonly portal_status?: string | null;
     };
     /** @description Единый зарегистрированный договор ГКСЭ (Шапка + Аналитика) */
     PatchedContract: {
@@ -3001,6 +3104,8 @@ export interface components {
       /** Format: date-time */
       readonly created_at?: string;
       readonly items?: components["schemas"]["ContractItem"][];
+      specification?: components["schemas"]["ContractSpecificationLine"][];
+      removed_specification_ids?: number[];
       readonly payments?: components["schemas"]["TreasuryPayment"][];
       readonly days_remaining?: number;
       readonly is_urgent_warning?: boolean;
@@ -3017,6 +3122,12 @@ export interface components {
       contract?: number;
       /** Строка договора (подразделение) */
       contract_item?: number | null;
+      /** Экономический код */
+      economic_class?: number | null;
+      /** Код ЭКР внутренний */
+      internal_economic_class?: number | null;
+      readonly economic_class_detail?: components["schemas"]["ExternalEconomicCode"];
+      readonly internal_economic_class_detail?: components["schemas"]["InternalEconomicClassifier"];
       /** Квартал */
       quarter?: components["schemas"]["QuarterF4aEnum"];
       /** Год */
@@ -3030,7 +3141,7 @@ export interface components {
        * Фактический расход (по платежным поручениям)
        * Format: decimal
        */
-      actual_cost?: string;
+      readonly actual_cost?: string;
       /** Format: decimal */
       readonly remainder_cost?: string;
     };
@@ -3520,6 +3631,19 @@ export interface components {
       readonly created_at: string;
       /** Format: date-time */
       readonly updated_at: string;
+    };
+    PlanItemChange: {
+      readonly id: number;
+      target: components["schemas"]["TargetEnum"];
+      /** Format: int64 */
+      target_id: number;
+      financing_year?: number | null;
+      source: components["schemas"]["SourceEnum"];
+      author?: number | null;
+      readonly author_name: string | null;
+      /** Format: date-time */
+      readonly created_at: string;
+      changes: components["schemas"]["ChangedField"][];
     };
     PlanItemChangeForecast: {
       /**
@@ -4023,6 +4147,12 @@ export interface components {
       | "FINANCIER"
       | "HEAD";
     /**
+     * @description * `goszakupki` - Синхронизация с ЭТП
+     *     * `manual` - Ручное редактирование
+     * @enum {string}
+     */
+    SourceEnum: "goszakupki" | "manual";
+    /**
      * @description * `ACTIVE` - Актуальный (Доступен для договоров)
      *     * `DRAFT` - Черновик (изменения)
      *     * `EXCLUSION` - Черновик (исключение)
@@ -4056,6 +4186,12 @@ export interface components {
       /** УНП */
       unp?: string | null;
     };
+    /**
+     * @description * `detail` - Позиция плана
+     *     * `financing` - Финансирование
+     * @enum {string}
+     */
+    TargetEnum: "detail" | "financing";
     TokenObtainPair: {
       username: string;
       password: string;
@@ -5024,6 +5160,28 @@ export interface operations {
         "multipart/form-data": components["schemas"]["Reject"];
       };
     };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChangeRequest"];
+        };
+      };
+    };
+  };
+  change_requests_send_to_portal_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Заявка на изменение. */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       200: {
         headers: {
@@ -7429,6 +7587,35 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PlanItem"];
+        };
+      };
+    };
+  };
+  plan_items_data_changes_list: {
+    parameters: {
+      query?: {
+        /** @description Number of results to return per page. */
+        limit?: number;
+        /** @description The initial index from which to return the results. */
+        offset?: number;
+        /** @description A search term. */
+        search?: string;
+      };
+      header?: never;
+      path: {
+        /** @description A unique integer value identifying this Пункт плана закупки (мастер-запись). */
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaginatedPlanItemChangeList"];
         };
       };
     };

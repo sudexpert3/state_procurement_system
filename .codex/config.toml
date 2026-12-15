@@ -1,8 +1,12 @@
-model = "gpt-6-luna"
-model_reasoning_effort = "low"
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
 
 [mcp_servers.pycharm]
 url = "http://127.0.0.1:64945/stream"
 
 [mcp_servers.pycharm.env_http_headers]
 IJ_MCP_LAUNCH_ORIGIN = "IJ_MCP_LAUNCH_ORIGIN"
+
+
+#model = "gpt-6-luna"
+#model_reasoning_effort = "low"
