@@ -42,7 +42,7 @@ import {
 } from "./create-position.schema";
 
 const currentYear = new Date().getFullYear();
-const monthFormat = new Intl.DateTimeFormat("ru", { month: "short" });
+const monthFormat = new Intl.DateTimeFormat("ru", { month: "long" });
 const months = Array.from({ length: 12 }, (_, index) => ({
   id: index + 1,
   label: monthFormat.format(new Date(currentYear, index, 1)),
@@ -298,7 +298,7 @@ const PositionForm = ({
         <fieldset disabled={create.isPending} className="min-w-0 space-y-4">
           <SubjectFields purchases={purchases} />
           <PositionSection title="Исполнитель и подразделения-бенефициары">
-            <div className="max-w-lg">
+            <div className="grid gap-3 md:grid-cols-2">
               <PositionLookup
                 name="detail.buyer"
                 label="Исполнитель"
@@ -307,13 +307,13 @@ const PositionForm = ({
                   label: buyer.full_name || buyer.shot_name,
                 }))}
               />
+              <BeneficiaryDepartmentsSelect
+                options={departments}
+                selected={beneficiaries.value}
+                onChange={beneficiaries.onChange}
+                disabled={create.isPending}
+              />
             </div>
-            <BeneficiaryDepartmentsSelect
-              options={departments}
-              selected={beneficiaries.value}
-              onChange={beneficiaries.onChange}
-              disabled={create.isPending}
-            />
           </PositionSection>
           <PositionFinancing
             year={year}

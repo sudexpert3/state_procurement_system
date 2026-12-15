@@ -46,11 +46,10 @@ const FinancingLine = ({
   const prefix = `financing.${index}` as const;
   const shares = useFieldArray({ control, name: `${prefix}.shares` });
   const [editing, setEditing] = useState<number | null | undefined>();
-  const [budgetCode, budgetCost, fundCost, innerCost, allocations] = useWatch({
+  const [budgetCode, fundCost, innerCost, allocations] = useWatch({
     control,
     name: [
       `${prefix}.budget_code`,
-      `${prefix}.cost`,
       "detail.fund_cost",
       "detail.inner_cost",
       `${prefix}.shares`,
@@ -60,7 +59,7 @@ const FinancingLine = ({
     typeof editing === "number" ? allocations[editing] : undefined;
 
   return (
-    <fieldset className="space-y-4 rounded-lg border p-4">
+    <fieldset className="space-y-2 rounded-lg border p-4">
       <legend className="px-2 text-sm font-semibold">
         Строка финансирования {index + 1}
       </legend>
@@ -69,7 +68,7 @@ const FinancingLine = ({
           Удалить строку
         </Button>
       </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <label className="block space-y-1 text-sm font-medium">
           <span>Год финансирования</span>
           <Input
@@ -79,43 +78,9 @@ const FinancingLine = ({
             {...register(`${prefix}.year`, { valueAsNumber: true })}
           />
         </label>
-        <DetailField
-          label="Сумма финансирования года, BYN"
-          value={formatByn(
-            amount(budgetCost) + amount(fundCost) + amount(innerCost),
-          )}
-        />
-        <PositionLookup
-          name={`${prefix}.functional_class`}
-          label="Функциональная классификация"
-          options={functionalCodes}
-        />
-        <PositionLookup
-          name={`${prefix}.economic_class`}
-          label="Экономическая классификация"
-          options={economicCodes}
-        />
-        <PositionLookup
-          name={`${prefix}.internal_economic_class`}
-          label="Экономическая классификация внутренняя"
-          options={internalCodes}
-        />
-        <PositionLookup
-          name={`${prefix}.program_class`}
-          label="Программная классификация"
-          options={programCodes}
-        />
-        <label className="block space-y-1 text-sm font-medium">
-          <span>Ведомственная классификация</span>
-          <Input maxLength={16} {...register(`${prefix}.department_code`)} />
-        </label>
         <label className="block space-y-1 text-sm font-medium">
           <span>УНК заказчика</span>
-          <Input
-            maxLength={32}
-            placeholder="По умолчанию"
-            {...register(`${prefix}.unk`)}
-          />
+          <Input maxLength={32} {...register(`${prefix}.unk`)} />
         </label>
         <label className="block space-y-1 text-sm font-medium">
           <span>Код ТК</span>
@@ -128,12 +93,29 @@ const FinancingLine = ({
           />
         </label>
         <label className="block space-y-1 text-sm font-medium">
+          <span>Ведомственная классификация</span>
+          <Input maxLength={16} {...register(`${prefix}.department_code`)} />
+        </label>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <PositionLookup
+          name={`${prefix}.program_class`}
+          label="Программная классификация"
+          options={programCodes}
+        />
+        <PositionLookup
+          name={`${prefix}.functional_class`}
+          label="Функциональная классификация"
+          options={functionalCodes}
+        />
+        <label className="block space-y-1 text-sm font-medium">
           <span>Код бюджета</span>
           <Input
             type="number"
             min={0}
             max={2147483647}
             placeholder="По умолчанию"
+            defaultValue={90000}
             {...register(`${prefix}.budget_code`, {
               setValueAs: optionalNumber,
             })}
@@ -147,6 +129,21 @@ const FinancingLine = ({
             {...register(`${prefix}.budget_code_name`)}
           />
         </label>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-2">
+        <PositionLookup
+          name={`${prefix}.economic_class`}
+          label="Экономическая классификация"
+          options={economicCodes}
+        />
+        <PositionLookup
+          name={`${prefix}.internal_economic_class`}
+          label="Экономическая классификация внутренняя"
+          options={internalCodes}
+        />
+      </div>
+      <div className="grid gap-3 md:grid-cols-2"></div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <div className="space-y-1">
           <PositionDecimal
             name={`${prefix}.cost`}
@@ -292,7 +289,16 @@ export const PositionFinancing = ({ year, ...lookups }: Props) => {
       <Button
         type="button"
         variant="outline"
-        onClick={() => financing.append(newFinancingLine(year))}>
+        onClick={() =>
+          financing.append({
+            ...newFinancingLine(year),
+            unk: "1534",
+            department_code: "55",
+            tk_id: 104,
+            budget_code: 90000,
+            budget_code_name: "Республиканский бюджет",
+          })
+        }>
         Добавить строку финансирования
       </Button>
       {financing.fields.length === 0 && (
