@@ -168,6 +168,7 @@ const FinancingLine = ({
           <PositionDecimal
             name={`${prefix}.cost`}
             label="Оплата со счетов казначейства, BYN"
+            money
           />
           {(budgetCode === undefined || budgetCode === 90000) && (
             <p className="text-muted-foreground text-xs">
@@ -180,10 +181,12 @@ const FinancingLine = ({
             <PositionDecimal
               name="detail.fund_cost"
               label="Оплата со счетов заказчика, BYN"
+              money
             />
             <PositionDecimal
               name="detail.inner_cost"
               label="Собственные средства, BYN"
+              money
             />
           </>
         ) : (
@@ -326,10 +329,12 @@ export const PositionFinancing = ({ year, ...lookups }: Props) => {
           <PositionDecimal
             name="detail.fund_cost"
             label="Оплата со счетов заказчика, BYN"
+            money
           />
           <PositionDecimal
             name="detail.inner_cost"
             label="Собственные средства, BYN"
+            money
           />
         </div>
       )}

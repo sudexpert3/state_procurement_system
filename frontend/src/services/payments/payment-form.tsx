@@ -768,9 +768,7 @@ export const PaymentForm = ({
             control={control}
             name="amount"
             label="Сумма платежа, BYN"
-            type="number"
-            step="0.01"
-            min={0}
+            money
             required
           />
 

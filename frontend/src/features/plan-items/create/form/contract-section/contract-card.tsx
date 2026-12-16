@@ -7,6 +7,7 @@ import {
   CardTitle,
 } from "@/shared/components/ui/card";
 import { Separator } from "@/shared/components/ui/separator";
+import { formatMoneyAmount } from "@/shared/lib/helpers/format-money";
 
 import { contractStatus } from "./config";
 import {
@@ -21,7 +22,6 @@ const STATUS_LABELS: Record<string, string> = {
   [contractStatus.DEFAULT]: "—",
 };
 
-const formatMoney = (value: number) => value.toLocaleString("ru-RU");
 const formatDate = (date: Date | null) =>
   date ? date.toLocaleDateString("ru-RU") : "—";
 
@@ -96,11 +96,11 @@ export const ContractCard = ({ contract, currentPlanBalance }: Props) => {
         <CardContent className="space-y-3 px-2">
           <Row
             label="Текущая сумма плана (BYN)"
-            value={formatMoney(currentPlanBalance)}
+            value={formatMoneyAmount(currentPlanBalance)}
           />
           <Row
             label="Сумма договора (BYN)"
-            value={formatMoney(contract.contractSum)}
+            value={formatMoneyAmount(contract.contractSum)}
           />
         </CardContent>
       </Card>
@@ -115,15 +115,15 @@ export const ContractCard = ({ contract, currentPlanBalance }: Props) => {
         <CardContent className="space-y-3 px-2">
           <Row
             label="Сумма принятых обязательств"
-            value={formatMoney(totalLiabilities)}
+            value={formatMoneyAmount(totalLiabilities)}
           />
           <Row
             label="Отклонение (план/договор)"
-            value={formatMoney(variance)}
+            value={formatMoneyAmount(variance)}
           />
           <Row
             label="Остаток от договора"
-            value={formatMoney(remainingBalance)}
+            value={formatMoneyAmount(remainingBalance)}
           />
         </CardContent>
       </Card>

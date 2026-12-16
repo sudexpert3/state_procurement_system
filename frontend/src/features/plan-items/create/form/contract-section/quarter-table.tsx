@@ -1,9 +1,14 @@
 import { Plus } from "lucide-react";
-import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
+import {
+  useController,
+  useFieldArray,
+  useFormContext,
+  useWatch,
+} from "react-hook-form";
 
 import { DeleteButton } from "@/shared/components/delete-button";
+import { MoneyInput } from "@/shared/components/form/money-input";
 import { Button } from "@/shared/components/ui/button";
-import { Input } from "@/shared/components/ui/input";
 import {
   Table,
   TableBody,
@@ -12,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/components/ui/table";
-import { formatAmount } from "@/shared/lib/helpers/format-amount";
+import { formatMoneyAmount } from "@/shared/lib/helpers/format-money";
 import { cn } from "@/shared/lib/utils";
 
 import { calcColTotal, calcRowTotal, calcYearTotal } from "./helpers";
@@ -50,19 +55,16 @@ const ROW_CONFIGS = [
 ];
 
 function AmountInput({ name, disabled }: { name: string; disabled?: boolean }) {
-  const { register } = useFormContext();
+  const { field } = useController({ name });
 
   return (
-    <Input
-      type="number"
-      min={0}
-      placeholder="-"
+    <MoneyInput
+      {...field}
       disabled={disabled}
       className="focus-visible:ring-ring h-8 w-full border-0 bg-transparent px-2 text-right text-sm focus-visible:ring-1"
-      {...register(name, {
-        valueAsNumber: true,
-        min: 0,
-      })}
+      onValueChange={(value) =>
+        field.onChange(value === "" ? NaN : Number(value))
+      }
     />
   );
 }
@@ -81,7 +83,7 @@ function TotalCell({
         value === 0 && "text-muted-foreground",
         className,
       )}>
-      {formatAmount(value)}
+      {formatMoneyAmount(value)}
     </TableCell>
   );
 }
@@ -187,7 +189,7 @@ function SummaryCards() {
               "text-base font-medium tabular-nums",
               row.colorClass,
             )}>
-            {row.total > 0 ? row.total.toLocaleString("ru-RU") : "0"}
+            {formatMoneyAmount(row.total)}
           </p>
         </div>
       ))}

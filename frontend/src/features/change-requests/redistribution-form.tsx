@@ -7,6 +7,7 @@ import {
   type RedistributionLinePayload,
   useCreateRedistribution,
 } from "@/services/change-requests";
+import { MoneyInput } from "@/shared/components/form/money-input";
 import { Button } from "@/shared/components/ui/button";
 import {
   Drawer,
@@ -160,13 +161,10 @@ export const RedistributionForm = ({ open, onClose, onSuccess }: Props) => {
                 </Field>
                 <Field className="w-40">
                   <FieldLabel>Новая сумма, BYN</FieldLabel>
-                  <Input
-                    type="number"
-                    step="0.01"
+                  <MoneyInput
                     value={line.amount}
-                    onChange={(e) =>
-                      updateLine(index, { amount: e.target.value })
-                    }
+                    allowNegative
+                    onValueChange={(amount) => updateLine(index, { amount })}
                   />
                 </Field>
                 <Button

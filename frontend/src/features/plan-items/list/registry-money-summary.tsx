@@ -1,10 +1,9 @@
 import type { PlanItemShort } from "@/shared/api/schema";
 
-const formatSum = (value: number) =>
-  new Intl.NumberFormat("ru-RU", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
+import {
+  formatByn,
+  formatMoneyAmount,
+} from "@/shared/lib/helpers/format-money";
 
 type RegistryMoneySummaryProps = {
   // Полный список позиций, подходящих под текущие поиск/фильтры/год (не
@@ -56,11 +55,13 @@ export const RegistryMoneySummary = ({
 
   return (
     <span className="text-muted-foreground">
-      Сумма: {formatSum(total)} BYN
+      Сумма: {formatByn(total)}
       {years.length > 1 && (
         <>
           . Из них:{" "}
-          {years.map(([year, sum]) => `${year} — ${formatSum(sum)}`).join("; ")}
+          {years
+            .map(([year, sum]) => `${year} — ${formatMoneyAmount(sum)}`)
+            .join("; ")}
         </>
       )}
     </span>

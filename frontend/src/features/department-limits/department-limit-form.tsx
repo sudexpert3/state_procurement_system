@@ -43,7 +43,10 @@ import { Input } from "@/shared/components/ui/input";
 import { RequiredField } from "@/shared/components/ui/required-field";
 import { Textarea } from "@/shared/components/ui/textarea";
 import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
-import { formatByn } from "@/shared/lib/helpers/format-money";
+import {
+  formatByn,
+  formatMoneyAmount,
+} from "@/shared/lib/helpers/format-money";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 import { useInternalEconomicCodes } from "@/shared/lib/react/use-internal-economic-codes";
 import { cn } from "@/shared/lib/utils";
@@ -72,7 +75,7 @@ type Props = {
 const groupThousands = (digits: string) => {
   const [intPart = "", decPart] = digits.split(".");
   const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
-  return decPart !== undefined ? `${grouped}.${decPart}` : grouped;
+  return decPart !== undefined ? `${grouped},${decPart}` : grouped;
 };
 
 const sanitizeAmountInput = (raw: string) => {
@@ -99,9 +102,7 @@ const AmountInput = ({
   disabled?: boolean;
   invalid?: boolean;
 }) => {
-  const [display, setDisplay] = useState(() =>
-    groupThousands(value ? String(value) : "0"),
-  );
+  const [display, setDisplay] = useState(() => formatMoneyAmount(value));
   // Чтобы не перетирать то, что пользователь печатает прямо сейчас, —
   // пересинхронизируем отображение, только если value реально сменился НЕ
   // из этого инпута (загрузка другой записи, сброс формы).
@@ -109,7 +110,7 @@ const AmountInput = ({
 
   useEffect(() => {
     if (value !== lastEmittedValue.current) {
-      setDisplay(groupThousands(value ? String(value) : "0"));
+      setDisplay(formatMoneyAmount(value));
       lastEmittedValue.current = value;
     }
   }, [value]);
@@ -121,10 +122,11 @@ const AmountInput = ({
     // которую только что набрал пользователь, — после перегруппировки
     // пробелов курсор ставится после того же количества значащих символов.
     const significantBeforeCursor = (
-      input.value.slice(0, cursor).match(/[\d.]/g) ?? []
+      input.value.slice(0, cursor).match(/[\d.,]/g) ?? []
     ).length;
 
     const cleaned = sanitizeAmountInput(input.value);
+    if (!/^\d*(?:\.\d{0,2})?$/.test(cleaned)) return;
     const grouped = groupThousands(cleaned || "0");
     const numericValue =
       cleaned === "" || cleaned === "." ? 0 : Number(cleaned);
@@ -137,7 +139,7 @@ const AmountInput = ({
       let seen = 0;
       let pos = grouped.length;
       for (let i = 0; i < grouped.length; i++) {
-        if (/[\d.]/.test(grouped.charAt(i))) seen++;
+        if (/[\d,]/.test(grouped.charAt(i))) seen++;
         if (seen >= significantBeforeCursor) {
           pos = i + 1;
           break;
@@ -147,7 +149,7 @@ const AmountInput = ({
     });
   };
 
-  // При фокусе на пустом поле (значение 0) выделяем "0" целиком, чтобы
+  // При фокусе на нулевой сумме выделяем её целиком, чтобы
   // первая набранная цифра заменила его, а не вставлялась после него.
   const handleFocus = (event: React.FocusEvent<HTMLInputElement>) => {
     if (value === 0) {
@@ -163,6 +165,7 @@ const AmountInput = ({
       value={display}
       onChange={handleChange}
       onFocus={handleFocus}
+      onBlur={() => setDisplay(formatMoneyAmount(value))}
       disabled={disabled}
       aria-invalid={invalid}
     />

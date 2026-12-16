@@ -6,6 +6,7 @@ import { FileTextIcon, PencilIcon } from "lucide-react";
 import { DeleteButton } from "@/shared/components/delete-button";
 import { Button } from "@/shared/components/ui/button";
 import { formatDate } from "@/shared/lib/helpers/format-date";
+import { formatMoneyAmount } from "@/shared/lib/helpers/format-money";
 
 export const createColumns = (
   onView: (row: ContractItem) => void,
@@ -56,7 +57,7 @@ export const createColumns = (
     {
       accessorKey: "contractSum",
       header: "Сумма договора",
-      cell: ({ row }) => row.original.contractSum.toLocaleString("ru-RU"),
+      cell: ({ row }) => formatMoneyAmount(row.original.contractSum),
     },
     {
       accessorKey: "supplierId",

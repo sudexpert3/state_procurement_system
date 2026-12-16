@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
+import { MoneyInput } from "@/shared/components/form/money-input";
 import { Button } from "@/shared/components/ui/button";
 import {
   Drawer,
@@ -17,7 +18,6 @@ import {
   DrawerTitle,
 } from "@/shared/components/ui/drawer";
 import { Field, FieldLabel } from "@/shared/components/ui/field";
-import { Input } from "@/shared/components/ui/input";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
@@ -131,14 +131,7 @@ export const EditablePlannedCostField = (props: Props) => {
             className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
             <Field>
               <FieldLabel>План (правится вручную), BYN</FieldLabel>
-              <Input
-                type="number"
-                step="0.01"
-                min={0}
-                required
-                value={value}
-                onChange={(event) => setValue(event.target.value)}
-              />
+              <MoneyInput required value={value} onValueChange={setValue} />
             </Field>
           </form>
 

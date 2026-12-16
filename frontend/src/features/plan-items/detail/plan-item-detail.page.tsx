@@ -78,11 +78,6 @@ const PlanItemDetailPage = () => {
                   value="contracts"
                   className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
                   Договоры
-                  {/* {plan2.contracts.length > 0 && (
-              <Badge variant="secondary" className="ml-1.5">
-                {plan2.contracts.length}
-              </Badge>
-            )} */}
                 </TabsTrigger>
                 <TabsTrigger
                   value="payments"

@@ -1,5 +1,7 @@
 import type { ApiSchemas } from "@/shared/api/schema";
 
+import { useState } from "react";
+
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2Icon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
@@ -8,6 +10,7 @@ import { z } from "zod";
 
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
+import { MoneyInput } from "@/shared/components/form/money-input";
 import { SectionCard } from "@/shared/components/section-card";
 import { Button } from "@/shared/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/shared/components/ui/field";
@@ -176,11 +179,9 @@ const DetailForm = ({
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid}>
             <FieldLabel>Внебюджетные фонды, BYN</FieldLabel>
-            <Input
+            <MoneyInput
               {...field}
-              type="number"
-              step="0.01"
-              min={0}
+              onValueChange={field.onChange}
               aria-invalid={fieldState.invalid}
             />
           </Field>
@@ -192,11 +193,9 @@ const DetailForm = ({
         render={({ field, fieldState }) => (
           <Field data-invalid={fieldState.invalid}>
             <FieldLabel>Собственные средства, BYN</FieldLabel>
-            <Input
+            <MoneyInput
               {...field}
-              type="number"
-              step="0.01"
-              min={0}
+              onValueChange={field.onChange}
               aria-invalid={fieldState.invalid}
             />
           </Field>
@@ -278,12 +277,12 @@ const BudgetCostRow = ({
   codes: CodeOptions;
 }) => {
   const mutation = rqClient.useMutation("patch", "/api/budget_costs/{id}/");
+  const [cost, setCost] = useState(row.cost);
 
   const save = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const year = Number(form.get("year"));
-    const cost = String(form.get("cost"));
     const department_code = String(form.get("department_code")).trim() || null;
     const budget_code = Number(form.get("budget_code"));
     const classifications = Object.fromEntries(
@@ -346,14 +345,11 @@ const BudgetCostRow = ({
       </Field>
       <Field>
         <FieldLabel htmlFor={`cost-${row.id}`}>Сумма, BYN</FieldLabel>
-        <Input
+        <MoneyInput
           id={`cost-${row.id}`}
-          name="cost"
-          type="number"
-          step="0.01"
-          min={0}
           required
-          defaultValue={row.cost}
+          value={cost}
+          onValueChange={setCost}
         />
       </Field>
       {codeFields.map(([key, label]) => (
@@ -395,13 +391,17 @@ const PlanShareRow = ({
   sharedCost: string;
 }) => {
   const mutation = rqClient.useMutation("patch", "/api/plan_shares/{id}/");
+  const [cost, setCost] = useState(sharedCost);
 
-  const handleBlur = (event: React.FocusEvent<HTMLInputElement>) => {
-    const next = event.target.value;
-    if (next === sharedCost) return;
+  const handleBlur = () => {
+    if (cost === "") {
+      setCost(sharedCost);
+      return;
+    }
+    if (Number(cost) === Number(sharedCost)) return;
 
     mutation.mutate(
-      { params: { path: { id } }, body: { shared_cost: next } },
+      { params: { path: { id } }, body: { shared_cost: cost } },
       {
         onSuccess: () => {
           invalidatePlanQueries();
@@ -416,11 +416,9 @@ const PlanShareRow = ({
   return (
     <div className="flex items-center gap-4">
       <span className="w-48 text-sm">{departmentName}</span>
-      <Input
-        type="number"
-        step="0.01"
-        min={0}
-        defaultValue={sharedCost}
+      <MoneyInput
+        value={cost}
+        onValueChange={setCost}
         onBlur={handleBlur}
         disabled={mutation.isPending}
         className="max-w-48"
@@ -561,7 +559,7 @@ export const PlanDataEditor = ({
             {planSharesQuery.data?.results.length ? (
               planSharesQuery.data.results.map((row) => (
                 <PlanShareRow
-                  key={row.id}
+                  key={`${row.id}:${row.shared_cost}`}
                   id={row.id}
                   departmentName={
                     departmentNameById.get(row.department) ??

@@ -222,7 +222,7 @@ export const BaseInfoAnotherSection = ({
           control={control}
           name={`planItems.${index}.cost`}
           label="Сумма "
-          placeholder="100"
+          money
           required
         />
       </FieldGroup>

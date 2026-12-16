@@ -6,6 +6,7 @@ import { useId } from "react";
 
 import { useController, useFormContext } from "react-hook-form";
 
+import { MoneyInput } from "@/shared/components/form/money-input";
 import {
   Combobox,
   ComboboxContent,
@@ -80,22 +81,30 @@ export const PositionLookup = ({
 export const PositionDecimal = ({
   name,
   label,
+  money,
 }: {
   name: FieldPathByValue<CreatePositionValues, string>;
   label: string;
+  money?: boolean;
 }) => {
-  const { register, getFieldState, formState } =
-    useFormContext<CreatePositionValues>();
-  const { error } = getFieldState(name, formState);
+  const { control } = useFormContext<CreatePositionValues>();
+  const {
+    field,
+    fieldState: { error },
+  } = useController({ name, control });
 
   return (
     <label className="block space-y-1 text-sm font-medium">
       <span>{label}</span>
-      <Input
-        inputMode="decimal"
-        aria-invalid={Boolean(error)}
-        {...register(name)}
-      />
+      {money ? (
+        <MoneyInput
+          {...field}
+          onValueChange={field.onChange}
+          aria-invalid={Boolean(error)}
+        />
+      ) : (
+        <Input {...field} inputMode="decimal" aria-invalid={Boolean(error)} />
+      )}
       {error && <span className="text-destructive">{error.message}</span>}
     </label>
   );

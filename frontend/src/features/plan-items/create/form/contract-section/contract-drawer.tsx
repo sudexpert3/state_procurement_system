@@ -265,8 +265,7 @@ export const ContractDrawer = ({
                   control={control}
                   name="contractSum"
                   label="Сумма договора (BYN)"
-                  placeholder="0.00"
-                  type="number"
+                  money
                   required
                 />
               </CardContent>

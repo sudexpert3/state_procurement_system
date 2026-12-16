@@ -5,6 +5,7 @@ import type { ContractFormInput, ContractFormValues } from "./contract.schema";
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
 
 import { rqClient } from "@/shared/api/instance";
+import { InputField } from "@/shared/components/form/input-field";
 import { Button } from "@/shared/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/shared/components/ui/field";
 import { Input } from "@/shared/components/ui/input";
@@ -130,20 +131,15 @@ export function ContractSpecificationFields({
                   <FieldError errors={[rowErrors.contract_amount]} />
                 )}
               </Field>
-              <Field data-invalid={!!rowErrors?.contract_cost}>
-                <FieldLabel htmlFor={`cost-${row.id}`}>Сумма, BYN</FieldLabel>
-                <Input
-                  id={`cost-${row.id}`}
-                  type="number"
-                  step="0.01"
-                  min={existing ? undefined : "0.01"}
-                  required
-                  {...register(`specification.${index}.contract_cost`)}
-                />
-                {rowErrors?.contract_cost && (
-                  <FieldError errors={[rowErrors.contract_cost]} />
-                )}
-              </Field>
+              <InputField
+                control={control}
+                name={`specification.${index}.contract_cost`}
+                id={`cost-${row.id}`}
+                label="Сумма, BYN"
+                money
+                allowNegative={Boolean(existing)}
+                required
+              />
             </div>
             <Button type="button" variant="ghost" onClick={() => remove(index)}>
               {existing ? "Удалить строку" : "Убрать строку"}

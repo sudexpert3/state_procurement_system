@@ -106,8 +106,7 @@ export const ContractSection = () => {
             control={control}
             name="currentPlanBalance"
             label="Текущая сумма плана (BYN)"
-            placeholder="0.00"
-            type="number"
+            money
             required
           />
           <ContractCard

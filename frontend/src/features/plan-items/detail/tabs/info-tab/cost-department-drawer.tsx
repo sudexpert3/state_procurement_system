@@ -268,30 +268,21 @@ export const CostDepartmentDrawer = ({
             control={control}
             name="shared_cost"
             label="Сумма со счетов казначейства, BYN"
-            placeholder="0.00"
-            type="number"
-            min={0}
-            step="0.01"
+            money
             required
           />
           <InputField
             control={control}
             name="shared_inner_cost"
             label="Собственные средства, BYN"
-            placeholder="0.00"
-            type="number"
-            min={0}
-            step="0.01"
+            money
             required
           />
           <InputField
             control={control}
             name="shared_fund_cost"
             label="Оплата со счетов заказчика, BYN"
-            placeholder="0.00"
-            type="number"
-            min={0}
-            step="0.01"
+            money
             required
           />
           <Field>

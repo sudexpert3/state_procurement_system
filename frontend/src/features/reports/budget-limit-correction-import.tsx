@@ -13,6 +13,7 @@ import {
   useBudgetLimitCorrectionPreview,
   useCreateBudgetLimitCorrection,
 } from "@/services/change-requests";
+import { MoneyInput } from "@/shared/components/form/money-input";
 import { Button } from "@/shared/components/ui/button";
 import {
   Drawer,
@@ -296,12 +297,11 @@ export const BudgetLimitCorrectionImport = ({ open, onClose }: Props) => {
                           return (
                             <TableCell key={q}>
                               {index !== undefined ? (
-                                <Input
-                                  type="number"
-                                  step="0.01"
+                                <MoneyInput
                                   value={lines[index]?.amount ?? ""}
-                                  onChange={(e) =>
-                                    updateAmount(index, e.target.value)
+                                  allowNegative
+                                  onValueChange={(amount) =>
+                                    updateAmount(index, amount)
                                   }
                                   className="w-32"
                                 />

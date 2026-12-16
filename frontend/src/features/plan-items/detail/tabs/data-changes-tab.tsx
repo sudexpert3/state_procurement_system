@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { rqClient } from "@/shared/api/instance";
 import { DataTable } from "@/shared/components/data-table/data-table";
 import { Button } from "@/shared/components/ui/button";
+import { formatMoneyAmount } from "@/shared/lib/helpers/format-money";
 
 const pageSize = 100;
 
@@ -26,11 +27,25 @@ const fieldLabels: Record<string, string> = {
   okrb_title: "Наименование по ОКРБ",
 };
 
+const moneyFields = new Set(["cost", "fund_cost", "inner_cost"]);
+
 function displayValue(value: unknown): string {
   if (value == null || value === "") return "—";
   if (typeof value === "boolean") return value ? "Да" : "Нет";
   if (Array.isArray(value)) return value.map(displayValue).join(", ") || "—";
   return String(value);
+}
+
+function displayChangeValue(field: string, value: unknown): string {
+  if (
+    moneyFields.has(field) &&
+    (typeof value === "number" ||
+      (typeof value === "string" && value.trim())) &&
+    Number.isFinite(Number(value))
+  ) {
+    return formatMoneyAmount(value);
+  }
+  return displayValue(value);
 }
 
 type ChangeRow = {
@@ -71,7 +86,7 @@ const columns: ColumnDef<ChangeRow>[] = [
   {
     id: "field",
     header: "Поле",
-    size: 300,
+    size: 450,
     cell: ({
       row: {
         original: { event, change },
@@ -95,7 +110,7 @@ const columns: ColumnDef<ChangeRow>[] = [
       row: {
         original: { change },
       },
-    }) => displayValue(change.old_display ?? change.old),
+    }) => displayChangeValue(change.field, change.old_display ?? change.old),
   },
   {
     id: "new",
@@ -104,7 +119,7 @@ const columns: ColumnDef<ChangeRow>[] = [
       row: {
         original: { change },
       },
-    }) => displayValue(change.new_display ?? change.new),
+    }) => displayChangeValue(change.field, change.new_display ?? change.new),
   },
 ];
 

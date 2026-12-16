@@ -700,10 +700,7 @@ export const ContractForm = ({
               control={control}
               name="total_cost"
               label="Сумма договора, BYN"
-              placeholder="0.00"
-              type="number"
-              step="0.01"
-              min={0}
+              money
               required
             />
 

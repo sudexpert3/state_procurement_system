@@ -11,11 +11,15 @@ import { Field, FieldError, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
 import { RequiredField } from "../ui/required-field";
 
+import { MoneyInput } from "./money-input";
+
 export const InputField = <TFieldValues extends FieldValues>({
   name,
   control,
   label,
   required,
+  money,
+  allowNegative,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & {
   control: Control<TFieldValues>;
@@ -23,6 +27,8 @@ export const InputField = <TFieldValues extends FieldValues>({
   label?: string;
   className?: string;
   inputClassName?: string;
+  money?: boolean;
+  allowNegative?: boolean;
 }) => {
   return (
     <Controller
@@ -32,16 +38,28 @@ export const InputField = <TFieldValues extends FieldValues>({
         return (
           <Field data-invalid={fieldState.invalid} className={props.className}>
             {label && (
-              <FieldLabel>
+              <FieldLabel htmlFor={props.id}>
                 {label} {required && <RequiredField />}
               </FieldLabel>
             )}
-            <Input
-              {...props}
-              {...field}
-              aria-invalid={fieldState.invalid}
-              className={props.inputClassName}
-            />
+            {money ? (
+              <MoneyInput
+                {...props}
+                {...field}
+                onValueChange={field.onChange}
+                allowNegative={allowNegative}
+                required={required}
+                aria-invalid={fieldState.invalid}
+                className={props.inputClassName}
+              />
+            ) : (
+              <Input
+                {...props}
+                {...field}
+                aria-invalid={fieldState.invalid}
+                className={props.inputClassName}
+              />
+            )}
             {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
           </Field>
         );
