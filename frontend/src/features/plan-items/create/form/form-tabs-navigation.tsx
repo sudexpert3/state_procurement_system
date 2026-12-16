@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 
 import {
-  CalendarRange,
   CircleAlert,
   FileText,
   type LucideIcon,
@@ -17,7 +16,6 @@ import {
 
 import { BaseInfoSection } from "./base-info-section";
 import { ContractSection } from "./contract-section";
-import { PlanningSection } from "./planning-section";
 
 const TABS_CONFIG: {
   value: string;
@@ -36,12 +34,6 @@ const TABS_CONFIG: {
     title: "Договоры",
     icon: FileText,
     Component: ContractSection,
-  },
-  {
-    value: "planning-info",
-    title: "Планирование",
-    icon: CalendarRange,
-    Component: PlanningSection,
   },
 ];
 

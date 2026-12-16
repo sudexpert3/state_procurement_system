@@ -11,6 +11,10 @@ const isYear = (year: unknown): year is number =>
   year > 0 &&
   year <= 9999;
 
+const hasAmount = (value: unknown) =>
+  (typeof value === "number" || typeof value === "string") &&
+  Math.abs(Number(value)) > 0;
+
 export function getQuarterlyFinanceYears(
   contract: Pick<
     Contract,
@@ -29,9 +33,15 @@ export function getQuarterlyFinanceYears(
     planYear,
     ...contract.items.map((item) => item.year),
     ...contract.payments.map((payment) => payment.payment_year),
-    ...contract.quarterly_finance.flatMap((entry) =>
-      entry && typeof entry === "object" && "year" in entry ? [entry.year] : [],
-    ),
+    ...contract.quarterly_finance.flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || !("year" in entry)) {
+        return [];
+      }
+
+      const hasPlan = "planned_cost" in entry && hasAmount(entry.planned_cost);
+      const hasActual = "actual_cost" in entry && hasAmount(entry.actual_cost);
+      return hasPlan || hasActual ? [entry.year] : [];
+    }),
     ...(plan?.economic_details.map((row) => row.year) ?? []),
   ].filter(isYear);
 

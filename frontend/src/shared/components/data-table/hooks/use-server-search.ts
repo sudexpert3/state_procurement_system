@@ -9,10 +9,13 @@ import { useSearchParams } from "react-router";
  * `search` — мгновенное значение для инпута, `debouncedSearch` — для запроса к API.
  * При изменении поиска сбрасывает `offset`: результаты всегда с первой страницы.
  */
-export const useServerSearch = ({ delay = 500 }: { delay?: number } = {}) => {
+export const useServerSearch = ({
+  delay = 500,
+  defaultSearch = "",
+}: { delay?: number; defaultSearch?: string } = {}) => {
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const search = searchParams.get("search") ?? "";
+  const search = searchParams.get("search") ?? defaultSearch;
   const debouncedSearch = useDebounceValue(search, delay);
 
   const setSearch = useCallback(

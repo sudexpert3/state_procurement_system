@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 from rest_framework import serializers
 from core.choices import PlanItemStatus
-from ..models import Contract, ContractItem
+from ..models import Contract, ContractItem, PlanItem
 from procurement.serializers.procurementMethodDetail import ProcurementMethodDetailSerializer
 from procurement.serializers.supplier import SupplierSerializer
 from procurement.serializers.treasuryPayment import TreasuryPaymentSerializer
@@ -43,11 +43,15 @@ class ContractItemSerializer(serializers.ModelSerializer):
     # views/contract.py) её не учитывает. Один булев флаг вместо двух строк status — фронту
     # нужно только "учитывать эту строку в сумме или нет", а не сами значения статусов.
     is_active_budget_line = serializers.SerializerMethodField()
+    plan_item = serializers.IntegerField(
+        source='plan_share.budget_cost.plan_item_id', read_only=True, allow_null=True,
+    )
 
     class Meta:
         model = ContractItem
         fields = [
-            'id', 'contract', 'title', 'year', 'plan_share', 'contract_amount', 'contract_cost',
+            'id', 'contract', 'title', 'year', 'plan_share', 'plan_item', 'contract_amount',
+            'contract_cost',
             'department_detail', 'economic_class_detail', 'functional_class_detail',
             'internal_economic_class_detail', 'is_active_budget_line',
         ]
@@ -86,6 +90,9 @@ class ContractSerializer(serializers.ModelSerializer):
     # поэтому source указан явно)
     items = ContractItemSerializer(many=True, read_only=True)
     specification = ContractSpecificationLineSerializer(many=True, required=False, write_only=True)
+    attachment_plan_item = serializers.PrimaryKeyRelatedField(
+        queryset=PlanItem.objects.filter(is_active=True), required=False, write_only=True,
+    )
     removed_specification_ids = serializers.ListField(
         child=serializers.IntegerField(min_value=1), required=False, write_only=True,
     )
@@ -106,7 +113,7 @@ class ContractSerializer(serializers.ModelSerializer):
             'is_registered_in_treasury', 'payment_terms', 'planned_delivery_date',
             'notice', 'fixed_assets_plan_item', 'procurement_method_detail',
             'procurement_method_detail_info', 'construction_type', 'created_at',
-            'items', 'specification', 'removed_specification_ids', 'payments',
+            'items', 'specification', 'attachment_plan_item', 'removed_specification_ids', 'payments',
             'days_remaining', 'is_urgent_warning',
             'quarterly_finance',
         ]
@@ -118,12 +125,24 @@ class ContractSerializer(serializers.ModelSerializer):
             )
         return parent
 
-    def _save_specification(self, contract, lines, removed_ids):
+    def _save_specification(self, contract, lines, removed_ids, attachment=None):
         if not lines and not removed_ids:
             return
         existing = {
             item.pk: item for item in contract.items.select_related('plan_share__budget_cost')
         }
+        if attachment and (
+            attachment.pk == contract.plan_item_id
+            or any(
+                item.plan_share.budget_cost.plan_item_id == attachment.pk
+                and item.plan_share.status == PlanItemStatus.ACTIVE
+                and item.plan_share.budget_cost.status == PlanItemStatus.ACTIVE
+                for item in existing.values()
+            )
+        ):
+            raise serializers.ValidationError({
+                'specification': 'Договор уже привязан к этой позиции плана.',
+            })
         updates = [line['id'] for line in lines if 'id' in line]
         removed = set(removed_ids)
         if (
@@ -140,13 +159,16 @@ class ContractSerializer(serializers.ModelSerializer):
             current = existing.get(line.get('id'))
             share = line['plan_share']
             budget = share.budget_cost
+            allowed_plan_ids = {attachment.pk if attachment else contract.plan_item_id}
+            if current is not None:
+                allowed_plan_ids.add(current.plan_share.budget_cost.plan_item_id)
+            allowed_plan_ids.discard(None)
             if (
                 (current is None or share.pk != current.plan_share_id)
                 and (
                     share.status != PlanItemStatus.ACTIVE
                     or budget.status != PlanItemStatus.ACTIVE
-                    or not contract.plan_item_id
-                    or budget.plan_item_id != contract.plan_item_id
+                    or budget.plan_item_id not in allowed_plan_ids
                 )
             ):
                 raise serializers.ValidationError({
@@ -204,6 +226,10 @@ class ContractSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
+        if 'attachment_plan_item' in validated_data:
+            raise serializers.ValidationError({
+                'specification': 'Для привязки выберите существующий договор.',
+            })
         lines = validated_data.pop('specification', [])
         removed = validated_data.pop('removed_specification_ids', [])
         contract = super().create(validated_data)
@@ -214,10 +240,17 @@ class ContractSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         lines = validated_data.pop('specification', [])
         removed = validated_data.pop('removed_specification_ids', [])
+        attachment = validated_data.pop('attachment_plan_item', None)
+        if attachment and (
+            validated_data or removed or not lines or any('id' in line for line in lines)
+        ):
+            raise serializers.ValidationError({
+                'specification': 'Для привязки добавьте новые строки спецификации по выбранному пункту.',
+            })
         if lines or removed:
             instance = Contract.objects.select_for_update().get(pk=instance.pk)
-        contract = super().update(instance, validated_data)
-        self._save_specification(contract, lines, removed)
+        contract = instance if attachment else super().update(instance, validated_data)
+        self._save_specification(contract, lines, removed, attachment)
         return contract
 
     def get_quarterly_finance(self, obj) -> list:

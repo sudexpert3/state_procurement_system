@@ -1074,6 +1074,50 @@ class ContractSpecificationAndCodedPlanTestCase(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(len(response.data['items']), 2)
 
+    def test_existing_contract_can_be_attached_to_a_second_plan_item(self):
+        extra_position = PlanItem.objects.create(
+            plan_purchase=self.position.plan_purchase,
+            num='2027-TEST-2',
+            is_public=True,
+        )
+        first_share = self.shares[0]
+        extra_budget = BudgetCosts.objects.create(
+            plan_item=extra_position, year=2027, purchases_items_id=2,
+            status=PlanItemStatus.ACTIVE, cost=Decimal('100'),
+        )
+        extra_share = PlanShare.objects.create(
+            budget_cost=extra_budget, department=first_share.department, shared_cost=Decimal('100'),
+        )
+        created = self.api.post('/api/contracts/', {
+            **self.contract_body,
+            'specification': [self.specification(first_share, '60')],
+        }, format='json')
+        self.assertEqual(created.status_code, 201, created.data)
+        contract_id = created.data['id']
+        url = f'/api/contracts/{contract_id}/'
+        payload = {
+            'attachment_plan_item': extra_position.pk,
+            'specification': [self.specification(extra_share, '40')],
+        }
+        wrong_share = self.api.patch(url, {
+            **payload, 'specification': [self.specification(first_share, '40')],
+        }, format='json')
+        self.assertEqual(wrong_share.status_code, 400, wrong_share.data)
+        updated = self.api.patch(url, payload, format='json')
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(updated.data['number'], self.contract_body['number'])
+        self.assertEqual(updated.data['plan_item'], self.position.pk)
+        self.assertCountEqual(
+            [line['plan_item'] for line in updated.data['items']],
+            [self.position.pk, extra_position.pk],
+        )
+        for position in (self.position, extra_position):
+            listing = self.api.get('/api/contracts/', {'plan_item': position.pk})
+            self.assertEqual([contract['id'] for contract in listing.data['results']], [contract_id])
+        duplicate = self.api.patch(url, payload, format='json')
+        self.assertEqual(duplicate.status_code, 400, duplicate.data)
+        self.assertEqual(Contract.objects.get(pk=contract_id).items.count(), 2)
+
     def test_two_plans_and_one_actual_for_the_same_quarter(self):
         response = self.api.post('/api/contracts/', self.contract_body, format='json')
         self.assertEqual(response.status_code, 201, response.data)

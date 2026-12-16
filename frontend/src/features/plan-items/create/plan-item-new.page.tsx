@@ -1,8 +1,4 @@
-import type {
-  Department,
-  InternalEconomicCode,
-  Purchase,
-} from "@/shared/api/schema";
+import type { Department, Purchase } from "@/shared/api/schema";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -20,10 +16,7 @@ import { queryClient } from "@/shared/api/query-client";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Textarea } from "@/shared/components/ui/textarea";
-import {
-  flattenDepartments,
-  flattenInternalCodeLeaves,
-} from "@/shared/lib/helpers/flatten-tree";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 import { ROUTES } from "@/shared/model/routes";
 
 import { BeneficiaryDepartmentsSelect } from "../beneficiary-departments-select";
@@ -245,11 +238,6 @@ const PositionForm = ({
     lookupParams,
   );
   const program = rqClient.useQuery("get", "/api/program_code/", lookupParams);
-  const internal = rqClient.useQuery(
-    "get",
-    "/api/internal_economic_code/",
-    lookupParams,
-  );
   const departments = flattenDepartments(
     (departmentTree.data ?? []) as unknown as Department[],
   )
@@ -330,15 +318,9 @@ const PositionForm = ({
               id: code.id,
               label: `${code.code_api} · ${code.description ?? ""}`,
             }))}
-            internalCodes={flattenInternalCodeLeaves(
-              (internal.data ?? []) as unknown as InternalEconomicCode[],
-            ).map((code) => ({
-              id: code.id,
-              label: `${code.code} · ${code.name}`,
-            }))}
           />
         </fieldset>
-        {[buyers, departmentTree, functional, economic, program, internal].some(
+        {[buyers, departmentTree, functional, economic, program].some(
           (query) => query.isError,
         ) && (
           <p role="alert" className="text-destructive text-sm">

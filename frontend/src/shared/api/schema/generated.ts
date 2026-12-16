@@ -2432,6 +2432,7 @@ export interface components {
       readonly created_at: string;
       readonly items: components["schemas"]["ContractItem"][];
       specification?: components["schemas"]["ContractSpecificationLine"][];
+      attachment_plan_item?: number;
       removed_specification_ids?: number[];
       readonly payments: components["schemas"]["TreasuryPayment"][];
       readonly days_remaining: number;
@@ -2447,6 +2448,7 @@ export interface components {
       /** Год позиции договора */
       year?: number;
       plan_share: number;
+      readonly plan_item: number | null;
       /**
        * Количество по договору
        * Format: decimal
@@ -3105,6 +3107,7 @@ export interface components {
       readonly created_at?: string;
       readonly items?: components["schemas"]["ContractItem"][];
       specification?: components["schemas"]["ContractSpecificationLine"][];
+      attachment_plan_item?: number;
       removed_specification_ids?: number[];
       readonly payments?: components["schemas"]["TreasuryPayment"][];
       readonly days_remaining?: number;

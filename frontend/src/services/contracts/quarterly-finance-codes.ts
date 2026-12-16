@@ -2,7 +2,11 @@ import type { Contract, PlanItemFull } from "@/shared/api/schema";
 
 type EconomicLine = {
   economic_class_detail?: { id: number; code_api: string } | null;
-  internal_economic_class_detail?: { id: number; code: string } | null;
+  internal_economic_class_detail?: {
+    id: number;
+    code: string;
+    name?: string;
+  } | null;
 };
 
 export function getFundingCodes(line?: EconomicLine) {
@@ -20,11 +24,16 @@ export const fundingCodeKey = ({ economic, internal }: FundingCodes) =>
 export function getContractFundingCodes(
   contract: Contract,
   plan: PlanItemFull | undefined,
-  year: number,
+  year?: number,
 ) {
-  const specification = contract.items.filter((item) => item.year === year);
+  const specification =
+    year == null
+      ? contract.items
+      : contract.items.filter((item) => item.year === year);
   const funding =
-    plan?.economic_details.filter((item) => item.year === year) ?? [];
+    year == null
+      ? []
+      : (plan?.economic_details.filter((item) => item.year === year) ?? []);
   const source = specification.length ? specification : funding;
   const codes = source
     .map(getFundingCodes)

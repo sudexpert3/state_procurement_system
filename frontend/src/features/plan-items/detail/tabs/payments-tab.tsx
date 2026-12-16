@@ -72,10 +72,6 @@ const columns = (
   },
 ];
 
-// Таб «Платежи» на карточке позиции плана — тот же выбор договора, что и в
-// ContractsTab (0/1/>1, общий хук/кэш — см. contract-picker). Для выбранного
-// договора — его платежи (режим формы с зафиксированным договором) и
-// квартальный план/факт (переиспользован из services/contracts).
 export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
   const { contracts, isLoading, selectedContract, setSelectedId } =
     usePlanItemContracts(plan.id);
@@ -139,12 +135,10 @@ export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
           </p>
         ) : (
           <>
-            {contracts.length > 1 && (
-              <ContractPickerList
-                contracts={contracts}
-                onSelect={(c) => setSelectedId(c.id)}
-              />
-            )}
+            <ContractPickerList
+              contracts={contracts}
+              onSelect={(c) => setSelectedId(c.id)}
+            />
 
             {!selectedContract ? (
               contracts.length > 1 && (
@@ -167,6 +161,7 @@ export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
                 <DataTable
                   data={paymentsQuery.data?.results ?? []}
                   columns={paymentColumns}
+                  cellClassName="text-[16px]"
                   isLoading={paymentsQuery.isLoading}
                   pagination={false}
                 />

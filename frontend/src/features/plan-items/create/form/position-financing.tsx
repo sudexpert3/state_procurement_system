@@ -6,6 +6,7 @@ import { DetailField } from "@/shared/components/detail-field";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { formatByn } from "@/shared/lib/helpers/format-money";
+import { useInternalEconomicCodes } from "@/shared/lib/react/use-internal-economic-codes";
 
 import { CostDepartmentDrawer } from "../../detail/tabs/info-tab/cost-department-drawer";
 import {
@@ -26,7 +27,6 @@ type Props = {
   functionalCodes: LookupOption[];
   economicCodes: LookupOption[];
   programCodes: LookupOption[];
-  internalCodes: LookupOption[];
 };
 
 const amount = (value?: string) => Number(value?.replace(",", ".")) || 0;
@@ -39,22 +39,25 @@ const FinancingLine = ({
   functionalCodes,
   economicCodes,
   programCodes,
-  internalCodes,
   onRemove,
 }: Omit<Props, "year"> & { index: number; onRemove: () => void }) => {
-  const { control, register } = useFormContext<CreatePositionValues>();
+  const { control, register, setValue } =
+    useFormContext<CreatePositionValues>();
   const prefix = `financing.${index}` as const;
   const shares = useFieldArray({ control, name: `${prefix}.shares` });
   const [editing, setEditing] = useState<number | null | undefined>();
-  const [budgetCode, fundCost, innerCost, allocations] = useWatch({
-    control,
-    name: [
-      `${prefix}.budget_code`,
-      "detail.fund_cost",
-      "detail.inner_cost",
-      `${prefix}.shares`,
-    ],
-  });
+  const [budgetCode, fundCost, innerCost, allocations, economicClass] =
+    useWatch({
+      control,
+      name: [
+        `${prefix}.budget_code`,
+        "detail.fund_cost",
+        "detail.inner_cost",
+        `${prefix}.shares`,
+        `${prefix}.economic_class`,
+      ],
+    });
+  const internal = useInternalEconomicCodes(economicClass);
   const initialShare =
     typeof editing === "number" ? allocations[editing] : undefined;
 
@@ -135,11 +138,28 @@ const FinancingLine = ({
           name={`${prefix}.economic_class`}
           label="Экономическая классификация"
           options={economicCodes}
+          onChange={(id) => {
+            if (id != null) {
+              setValue(`${prefix}.internal_economic_class`, null, {
+                shouldDirty: true,
+              });
+            }
+          }}
         />
         <PositionLookup
           name={`${prefix}.internal_economic_class`}
           label="Экономическая классификация внутренняя"
-          options={internalCodes}
+          options={internal.codes.map((code) => ({
+            id: code.id,
+            label: `${code.code} · ${code.name}`,
+          }))}
+          emptyMessage={
+            internal.isLoading
+              ? "Загрузка…"
+              : internal.isError
+                ? "Не удалось загрузить коды"
+                : "Подходящие коды не найдены"
+          }
         />
       </div>
       <div className="grid gap-3 md:grid-cols-2"></div>

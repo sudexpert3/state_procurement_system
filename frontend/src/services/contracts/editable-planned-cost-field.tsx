@@ -1,6 +1,6 @@
 import type { ApiSchemas } from "@/shared/api/schema";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Loader2Icon, PencilIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -42,6 +42,7 @@ type Props = {
 // остальных точечных правок на карточке позиции плана (EditableBuyerField,
 // EditableInternalEconomicClassField), для единообразия интерфейса.
 export const EditablePlannedCostField = (props: Props) => {
+  const formId = useId();
   const { id, plannedCost, canEdit } = props;
   const [open, setOpen] = useState(false);
   const initialValue =
@@ -106,7 +107,6 @@ export const EditablePlannedCostField = (props: Props) => {
   return (
     <>
       <div className="flex items-center gap-1">
-        {!props.actionOnly && <span>{formatByn(initialValue) ?? "—"}</span>}
         <Button
           type="button"
           variant="ghost"
@@ -116,6 +116,7 @@ export const EditablePlannedCostField = (props: Props) => {
           onClick={openDrawer}>
           <PencilIcon size={12} className="text-muted-foreground" />
         </Button>
+        {!props.actionOnly && <span>{formatByn(initialValue) ?? "—"}</span>}
       </div>
 
       <Drawer open={open} onOpenChange={setOpen} direction="right">
@@ -125,7 +126,7 @@ export const EditablePlannedCostField = (props: Props) => {
           </DrawerHeader>
 
           <form
-            id="planned-cost-form"
+            id={formId}
             onSubmit={submit}
             className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
             <Field>
@@ -144,7 +145,7 @@ export const EditablePlannedCostField = (props: Props) => {
           <DrawerFooter>
             <Button
               type="submit"
-              form="planned-cost-form"
+              form={formId}
               disabled={mutation.isPending || create.isPending}>
               {mutation.isPending && (
                 <Loader2Icon size={16} className="animate-spin" />

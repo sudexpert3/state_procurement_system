@@ -75,11 +75,6 @@ const PlanItemDetailPage = () => {
                   Финансирование
                 </TabsTrigger>
                 <TabsTrigger
-                  value="planning"
-                  className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
-                  Планирование
-                </TabsTrigger>
-                <TabsTrigger
                   value="contracts"
                   className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
                   Договоры
@@ -118,12 +113,8 @@ const PlanItemDetailPage = () => {
               <InfoTab plan={plan} />
             </TabsContent>
 
-            {/* <TabsContent value="planning">
-          <PlanningTab plan={plan2} />
-        </TabsContent> */}
-
             <TabsContent value="contracts">
-              <ContractsTab plan={plan} />
+              <ContractsTab key={plan.id} plan={plan} />
             </TabsContent>
 
             <TabsContent value="payments">

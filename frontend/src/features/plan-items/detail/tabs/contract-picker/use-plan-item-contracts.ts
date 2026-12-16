@@ -5,7 +5,7 @@ import { rqClient } from "@/shared/api/instance";
 /**
  * Список договоров, привязанных к пункту плана (`GET /api/contracts/?plan_item=`,
  * фильтр добавлен бэкендом 2026-11-17, см. CurrentStatus.md), + выбор договора
- * для табов «Договоры»/«Платежи»: 0 договоров — пусто, 1 — выбирается сам,
+ * для таба «Платежи»: 0 договоров — пусто, 1 — выбирается сам,
  * больше одного — выбор по клику в списке (см. ContractPickerList).
  */
 export const usePlanItemContracts = (planItemId: number) => {
@@ -22,6 +22,7 @@ export const usePlanItemContracts = (planItemId: number) => {
 
   return {
     contracts,
+    contractCount: query.data?.count ?? 0,
     isLoading: query.isLoading,
     selectedContract: selectedContract ?? null,
     setSelectedId,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Loader2Icon, PencilIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ type Props = {
   paymentTerms: string | null;
   /** Прямое редактирование — роли ADMIN_MAIN/FINANCIER, см. core/choices.py */
   canEdit: boolean;
+  actionOnly?: boolean;
 };
 
 // Drawer справа — тот же паттерн, что и у остальных точечных правок
@@ -31,7 +32,9 @@ export const EditablePaymentTermsField = ({
   contractId,
   paymentTerms,
   canEdit,
+  actionOnly = false,
 }: Props) => {
+  const formId = useId();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState(paymentTerms ?? "");
 
@@ -66,12 +69,18 @@ export const EditablePaymentTermsField = ({
 
   return (
     <span className="flex items-center gap-1">
-      Условия оплаты: <span className="font-bold">{paymentTerms ?? "—"}</span>
+      {!actionOnly && (
+        <>
+          Условия оплаты:{" "}
+          <span className="font-bold">{paymentTerms ?? "—"}</span>
+        </>
+      )}
       {canEdit && (
         <Button
           type="button"
           variant="ghost"
           size="icon"
+          aria-label="Изменить условия оплаты"
           className="size-5"
           onClick={openDrawer}>
           <PencilIcon size={12} className="text-muted-foreground" />
@@ -84,7 +93,7 @@ export const EditablePaymentTermsField = ({
           </DrawerHeader>
 
           <form
-            id="payment-terms-form"
+            id={formId}
             onSubmit={submit}
             className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
             <Field>
@@ -98,10 +107,7 @@ export const EditablePaymentTermsField = ({
           </form>
 
           <DrawerFooter>
-            <Button
-              type="submit"
-              form="payment-terms-form"
-              disabled={mutation.isPending}>
+            <Button type="submit" form={formId} disabled={mutation.isPending}>
               {mutation.isPending && (
                 <Loader2Icon size={16} className="animate-spin" />
               )}

@@ -1,15 +1,14 @@
 import type {
   Contract,
   Department,
-  InternalEconomicCode,
   PlanItemFull,
   TreasuryPayment,
 } from "@/shared/api/schema";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { format } from "date-fns";
+import { format, getQuarter } from "date-fns";
 import { Loader2Icon, XIcon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -18,6 +17,7 @@ import {
   findPaymentFundingCodes,
   fundingCodeKey,
   getContractFundingCodes,
+  type QuarterlyPaymentTarget,
 } from "@/services/contracts";
 import { rqClient } from "@/shared/api/instance";
 import { DatePickerField } from "@/shared/components/form/date-picker-field";
@@ -42,11 +42,9 @@ import {
 } from "@/shared/components/ui/drawer";
 import { Field, FieldError, FieldLabel } from "@/shared/components/ui/field";
 import { Textarea } from "@/shared/components/ui/textarea";
-import {
-  flattenDepartments,
-  flattenInternalCodeLeaves,
-} from "@/shared/lib/helpers/flatten-tree";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
+import { useInternalEconomicCodes } from "@/shared/lib/react/use-internal-economic-codes";
 import { cn } from "@/shared/lib/utils";
 
 import { invalidateContractPayments } from "./invalidate-contract-payments";
@@ -88,6 +86,7 @@ type Props = {
    */
   fixedContract?: Contract;
   plan?: PlanItemFull;
+  initialQuarter?: QuarterlyPaymentTarget;
   onClose: () => void;
   onSuccess: () => void;
 };
@@ -98,11 +97,23 @@ export const PaymentForm = ({
   readOnly = false,
   fixedContract,
   plan: currentPlan,
+  initialQuarter,
   onClose,
   onSuccess,
 }: Props) => {
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
   const isEdit = item !== null;
+  const isNewFixedPayment = fixedContract != null && !isEdit;
+  const specificationOnly = isNewFixedPayment && !initialQuarter;
+  const initialPaymentDate = useMemo(() => {
+    if (!initialQuarter) return defaultValues.payment_date;
+    const { year, quarter } = initialQuarter;
+    const quarterNumber = Number(quarter.slice(1));
+    const today = new Date();
+    return today.getFullYear() === year && getQuarter(today) === quarterNumber
+      ? today
+      : new Date(year, (quarterNumber - 1) * 3, 1);
+  }, [initialQuarter]);
 
   const contractsQuery = rqClient.useQuery(
     "get",
@@ -124,11 +135,6 @@ export const PaymentForm = ({
   const programCodeQuery = rqClient.useQuery("get", "/api/program_code/", {
     params: { query: { is_active: true } },
   });
-  const internalCodeQuery = rqClient.useQuery(
-    "get",
-    "/api/internal_economic_code/",
-    {},
-  );
   const kindOfPaymentQuery = rqClient.useQuery("get", "/api/kind_of_payment/");
 
   const departments = useMemo(
@@ -138,14 +144,6 @@ export const PaymentForm = ({
         (departmentsQuery.data ?? []) as unknown as Department[],
       ),
     [departmentsQuery.data],
-  );
-  const internalCodeLeaves = useMemo(
-    () =>
-      flattenInternalCodeLeaves(
-        // TODO: убрать приведение после исправления sub_codes в OpenAPI.
-        (internalCodeQuery.data ?? []) as unknown as InternalEconomicCode[],
-      ),
-    [internalCodeQuery.data],
   );
 
   const createMutation = rqClient.useMutation("post", "/api/payments/");
@@ -171,7 +169,13 @@ export const PaymentForm = ({
         notice: item.notice ?? "",
       }
     : fixedContract
-      ? { ...defaultValues, mode: "contract", contract: fixedContract.id }
+      ? {
+          ...defaultValues,
+          contract: fixedContract.id,
+          payment_date: initialPaymentDate,
+          economic_class: initialQuarter?.codes.economic?.id ?? null,
+          internal_economic_class: initialQuarter?.codes.internal?.id ?? null,
+        }
       : defaultValues;
 
   const {
@@ -187,20 +191,40 @@ export const PaymentForm = ({
     values: formValues,
   });
 
+  const contractKindId = kindOfPaymentQuery.data?.find(
+    (kind) =>
+      !kind.is_refund &&
+      kind.name.trim().toLocaleLowerCase("ru") === "по договору",
+  )?.id;
+  const defaultKindApplied = useRef(false);
+  useEffect(() => {
+    if (!open || !isNewFixedPayment) {
+      defaultKindApplied.current = false;
+      return;
+    }
+    if (!defaultKindApplied.current && contractKindId != null) {
+      setValue("kind", contractKindId);
+      defaultKindApplied.current = true;
+    }
+  }, [contractKindId, isNewFixedPayment, open, setValue]);
+
   const mode = watch("mode");
+  const economicClassId = watch("economic_class");
   const selectedDepartmentIds = watch("departments");
   const contractId = watch("contract");
   const selectedContract =
     fixedContract ??
     contractsQuery.data?.results.find((contract) => contract.id === contractId);
   const planId = selectedContract?.plan_item ?? 0;
+  const fundingPlan =
+    initialQuarter && currentPlan?.id !== planId ? undefined : currentPlan;
   const planQuery = rqClient.useQuery(
     "get",
     "/api/plan_items/{id}/",
     { params: { path: { id: planId } } },
-    { enabled: mode === "contract" && !currentPlan && planId > 0 },
+    { enabled: mode === "contract" && !fundingPlan && planId > 0 },
   );
-  const plan = currentPlan ?? (planQuery.data as PlanItemFull | undefined);
+  const plan = fundingPlan ?? (planQuery.data as PlanItemFull | undefined);
   const financialYear = (date: Date) => {
     const calendarYear = date.getFullYear();
     return item?.payment_date?.slice(0, 4) === String(calendarYear)
@@ -208,19 +232,32 @@ export const PaymentForm = ({
       : calendarYear;
   };
   const paymentDate = watch("payment_date");
-  const fundingCodes =
-    mode === "contract" && selectedContract && paymentDate
-      ? getContractFundingCodes(
-          selectedContract,
-          plan,
-          financialYear(paymentDate),
+  const paymentYear = paymentDate ? financialYear(paymentDate) : undefined;
+  const availableCodes =
+    specificationOnly && fixedContract
+      ? getContractFundingCodes(fixedContract, undefined).filter(
+          (pair) => pair.internal != null,
         )
-      : [];
+      : mode === "contract" && selectedContract && paymentYear != null
+        ? getContractFundingCodes(selectedContract, plan, paymentYear)
+        : [];
+  const initialCodes = initialQuarter?.codes;
+  const fundingCodes =
+    availableCodes.length === 0 &&
+    initialQuarter?.year === paymentYear &&
+    (initialCodes?.economic || initialCodes?.internal)
+      ? [initialCodes]
+      : availableCodes;
   const selectedCodes = findPaymentFundingCodes(
     fundingCodes,
-    watch("economic_class"),
+    economicClassId,
     watch("internal_economic_class"),
   );
+  const internalCodeQuery = useInternalEconomicCodes(
+    mode === "free" ? economicClassId : null,
+    { enabled: open && !specificationOnly && fundingCodes.length === 0 },
+  );
+  const internalCodeLeaves = internalCodeQuery.codes;
 
   const handleSuccess = (message: string) => {
     invalidateContractPayments();
@@ -230,8 +267,12 @@ export const PaymentForm = ({
   };
 
   const submit = handleSubmit((values) => {
-    if (fundingCodes.length && !selectedCodes) {
-      setError("economic_class", { message: "Выберите коды ЭКР платежа." });
+    if ((specificationOnly || fundingCodes.length > 0) && !selectedCodes) {
+      setError("economic_class", {
+        message: fundingCodes.length
+          ? "Выберите коды ЭКР платежа."
+          : "Заполните внутренний код ЭКР в спецификации договора.",
+      });
       return;
     }
     // Сериализатор платежей читает readonly-поля (quarter/*_detail) как обязательные
@@ -286,7 +327,8 @@ export const PaymentForm = ({
       <DrawerContent
         className={cn(
           "flex flex-col",
-          "data-[vaul-drawer-direction=right]:w-1/3",
+          "data-[vaul-drawer-direction=right]:w-full",
+          "data-[vaul-drawer-direction=right]:sm:w-[max(24rem,33.333%)]",
           "data-[vaul-drawer-direction=right]:sm:max-w-none",
         )}
         ref={portalContainerRef}>
@@ -451,7 +493,15 @@ export const PaymentForm = ({
                           (c) => c.id === field.value,
                         ) ?? null
                       }
-                      onValueChange={(c) => field.onChange(c?.id ?? null)}
+                      onValueChange={(c) => {
+                        const nextId = c?.id ?? null;
+                        if (nextId != null && nextId !== field.value) {
+                          setValue("internal_economic_class", null, {
+                            shouldDirty: true,
+                          });
+                        }
+                        field.onChange(nextId);
+                      }}
                       itemToStringLabel={(c) =>
                         c ? `${c.code_api} ${c.description ?? ""}` : ""
                       }
@@ -563,15 +613,18 @@ export const PaymentForm = ({
             </>
           )}
 
-          {fundingCodes.length > 0 ? (
+          {specificationOnly || fundingCodes.length > 0 ? (
             <Field data-invalid={!!formState.errors.economic_class}>
               <FieldLabel htmlFor="payment-funding-codes">
-                Коды ЭКР платежа
+                {specificationOnly
+                  ? "Экономическая классификация внутренняя"
+                  : "Коды ЭКР платежа"}
               </FieldLabel>
               <select
                 id="payment-funding-codes"
-                className="bg-background rounded-md border p-2"
+                className="bg-background w-full min-w-0 rounded-md border p-2"
                 value={selectedCodes ? fundingCodeKey(selectedCodes) : ""}
+                disabled={fundingCodes.length === 0}
                 onChange={(event) => {
                   const codes = fundingCodes.find(
                     (pair) => fundingCodeKey(pair) === event.target.value,
@@ -583,16 +636,32 @@ export const PaymentForm = ({
                   );
                   clearErrors("economic_class");
                 }}>
-                <option value="">Выберите коды ЭКР</option>
+                <option value="">
+                  {specificationOnly
+                    ? "Выберите внутренний код из спецификации"
+                    : "Выберите коды ЭКР"}
+                </option>
                 {fundingCodes.map((pair) => (
                   <option
                     value={fundingCodeKey(pair)}
                     key={fundingCodeKey(pair)}>
-                    {pair.economic?.code_api ?? "—"} ·{" "}
-                    {pair.internal?.code ?? "—"}
+                    {specificationOnly
+                      ? [
+                          pair.internal?.code,
+                          pair.internal?.name,
+                          pair.economic?.code_api,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : `${pair.economic?.code_api ?? "—"} · ${pair.internal?.code ?? "—"}`}
                   </option>
                 ))}
               </select>
+              {specificationOnly && fundingCodes.length === 0 && (
+                <p className="text-muted-foreground text-sm">
+                  В спецификации договора нет внутренних кодов ЭКР.
+                </p>
+              )}
               {formState.errors.economic_class && (
                 <FieldError errors={[formState.errors.economic_class]} />
               )}
@@ -610,7 +679,9 @@ export const PaymentForm = ({
                     items={internalCodeLeaves}
                     value={
                       internalCodeLeaves.find((c) => c.id === field.value) ??
-                      null
+                      (item?.internal_economic_class === field.value
+                        ? (item?.internal_economic_class_detail ?? null)
+                        : null)
                     }
                     onValueChange={(c) => field.onChange(c?.id ?? null)}
                     itemToStringLabel={(c) =>
@@ -627,7 +698,9 @@ export const PaymentForm = ({
                       <ComboboxEmpty>
                         {internalCodeQuery.isLoading
                           ? "Загрузка..."
-                          : "Не найдено"}
+                          : internalCodeQuery.isError
+                            ? "Не удалось загрузить коды"
+                            : "Подходящие коды не найдены"}
                       </ComboboxEmpty>
                       <ComboboxList>
                         {(c) => (
@@ -713,6 +786,7 @@ export const PaymentForm = ({
             name="save_date"
             label="Дата разнесения платежа"
             placeholder="Как дата платежа, если не указано"
+            className="w-full max-w-sm [&_label]:whitespace-nowrap"
           />
 
           <InputField

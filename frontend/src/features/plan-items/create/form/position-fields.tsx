@@ -23,11 +23,15 @@ export const PositionLookup = ({
   label,
   options,
   required = false,
+  emptyMessage = "Значения не найдены",
+  onChange,
 }: {
   name: FieldPathByValue<CreatePositionValues, number | null>;
   label: string;
   options: LookupOption[];
   required?: boolean;
+  emptyMessage?: string;
+  onChange?: (id: number | null) => void;
 }) => {
   const { field, fieldState } = useController<CreatePositionValues>({ name });
   const inputId = useId();
@@ -39,9 +43,13 @@ export const PositionLookup = ({
       <Combobox
         items={options}
         value={options.find((option) => option.id === field.value) ?? null}
-        onValueChange={(option) =>
-          field.onChange(option?.id ?? (required ? 0 : null))
-        }
+        onValueChange={(option) => {
+          const value = option?.id ?? (required ? 0 : null);
+          if (value !== field.value) {
+            field.onChange(value);
+            onChange?.(value);
+          }
+        }}
         itemToStringLabel={(option) => option.label}
         itemToStringValue={(option) => String(option.id)}>
         <ComboboxInput
@@ -52,7 +60,7 @@ export const PositionLookup = ({
           showClear
         />
         <ComboboxContent>
-          <ComboboxEmpty>Значения не найдены</ComboboxEmpty>
+          <ComboboxEmpty>{emptyMessage}</ComboboxEmpty>
           <ComboboxList>
             {(option: LookupOption) => (
               <ComboboxItem key={option.id} value={option}>

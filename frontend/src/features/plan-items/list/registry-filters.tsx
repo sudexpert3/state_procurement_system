@@ -218,10 +218,13 @@ export const RegistryFilters = ({
   const internalCodesQueryParams = economicClassId
     ? { is_active: undefined, economic_class: economicClassId }
     : {};
-  const { data: internalCodes, isLoading: isInternalLoading } =
-    rqClient.useQuery("get", "/api/internal_economic_code/", {
-      params: { query: internalCodesQueryParams },
-    });
+  const {
+    data: internalCodes,
+    isLoading: isInternalLoading,
+    isSuccess: areInternalCodesLoaded,
+  } = rqClient.useQuery("get", "/api/internal_economic_code/", {
+    params: { query: internalCodesQueryParams },
+  });
 
   const { data: buyers, isLoading: isBuyersLoading } = rqClient.useQuery(
     "get",
@@ -296,7 +299,8 @@ export const RegistryFilters = ({
     ?.getFilterValue() as string | undefined;
   useEffect(() => {
     if (
-      !isInternalLoading &&
+      areInternalCodesLoaded &&
+      !isEconomicLoading &&
       internalCodeFilterValue &&
       !internalEconomicCodeOptions.some((o) => o.id === internalCodeFilterValue)
     ) {
@@ -304,7 +308,8 @@ export const RegistryFilters = ({
     }
   }, [
     internalEconomicCodeOptions,
-    isInternalLoading,
+    areInternalCodesLoaded,
+    isEconomicLoading,
     internalCodeFilterValue,
     table,
   ]);

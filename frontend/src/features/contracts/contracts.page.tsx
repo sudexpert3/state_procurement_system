@@ -416,6 +416,10 @@ const ContractsPage = () => {
             item={null}
             onCancel={() => setCreateOpen(false)}
             onSuccess={() => setCreateOpen(false)}
+            onOpenLinkedContract={(contract) => {
+              setCreateOpen(false);
+              setSelected(contract);
+            }}
           />
         </DrawerContent>
       </Drawer>

@@ -3,6 +3,7 @@ import type { Contract, PlanItemFull } from "@/shared/api/schema";
 import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { DetailField } from "@/shared/components/detail-field";
+import { Badge } from "@/shared/components/ui/badge";
 import {
   Table,
   TableBody,
@@ -15,24 +16,19 @@ import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 
 import { EditablePaymentTermsField } from "./editable-payment-terms-field";
-import { QuarterlyFinanceTable } from "./quarterly-finance-table";
+import {
+  QuarterlyFinanceTable,
+  type QuarterlyPaymentTarget,
+} from "./quarterly-finance-table";
 
 type Props = {
   contract: Contract;
   plan?: PlanItemFull;
+  showSummary?: boolean;
+  onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 };
 
-/**
- * Содержимое карточки договора (контрагент, спецификация, квартальный
- * план/факт) — переиспользуется и в Drawer'е реестра договоров
- * (`features/contracts/contract-detail.tsx`), и на карточке позиции плана
- * (таб «Договоры», см. CurrentStatus.md) — чтобы не дублировать разметку
- * между двумя местами, где показывается один и тот же договор.
- */
-export const ContractDetailBody = ({ contract, plan }: Props) => {
-  // Прямое редактирование условий оплаты — доступно только этим двум ролям,
-  // см. core/choices.py (описание прав FINANCIER) и тот же принцип проверки
-  // роли, что в info-tab.tsx (canEditDirectly).
+const ContractRegistrySummary = ({ contract }: { contract: Contract }) => {
   const { data: currentUser } = useCurrentUser();
   const canEditPaymentTerms =
     currentUser?.role === "ADMIN_MAIN" || currentUser?.role === "FINANCIER";
@@ -47,18 +43,8 @@ export const ContractDetailBody = ({ contract, plan }: Props) => {
     (buyer) => buyer.id === contract.buyer,
   )?.shot_name;
 
-  // Основной договор (для Доп. соглашений) — тоже только id, резолвим номер
-  // отдельным point-запросом (дешевле, чем тянуть весь реестр ради одного
-  // поля, которое заполнено у меньшинства договоров).
-  const parentContractQuery = rqClient.useQuery(
-    "get",
-    "/api/contracts/{id}/",
-    { params: { path: { id: contract.parent_contract ?? 0 } } },
-    { enabled: contract.parent_contract != null },
-  );
-
   return (
-    <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
+    <>
       <div className="flex flex-wrap gap-4 text-base">
         <span>
           Контрагент:{" "}
@@ -87,17 +73,52 @@ export const ContractDetailBody = ({ contract, plan }: Props) => {
           value={formatDate(contract.received_date)}
         />
         <DetailField
+          className="w-[200px] shrink-0"
           label="Плановая дата исполнения"
           value={formatDate(contract.planned_delivery_date)}
         />
         <DetailField label="Закупщик" value={buyerName} />
+      </div>
+    </>
+  );
+};
+
+export const ContractDetailBody = ({
+  contract,
+  plan,
+  showSummary = true,
+  onAddPayment,
+}: Props) => {
+  const parentContractQuery = rqClient.useQuery(
+    "get",
+    "/api/contracts/{id}/",
+    { params: { path: { id: contract.parent_contract ?? 0 } } },
+    { enabled: contract.parent_contract != null },
+  );
+
+  return (
+    <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
+      {showSummary && <ContractRegistrySummary contract={contract} />}
+      <div className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-3">
         <DetailField
           label="Вид процедуры закупки"
           value={contract.procurement_method_detail_info?.name}
         />
         <DetailField
           label="Регистрация в территориальном казначействе"
-          value={contract.is_registered_in_treasury ? "Да" : "Нет"}
+          value={
+            contract.is_registered_in_treasury ? (
+              <Badge
+                variant="outline"
+                className="h-auto border-green-200 bg-green-100 text-base text-green-700 dark:border-green-800 dark:bg-green-950 dark:text-green-300">
+                Да
+              </Badge>
+            ) : (
+              <Badge variant="destructive" className="h-auto text-base">
+                Нет
+              </Badge>
+            )
+          }
         />
         <DetailField
           label="Вид строительных работ / объект строительства"
@@ -118,12 +139,12 @@ export const ContractDetailBody = ({ contract, plan }: Props) => {
         />
       </div>
 
-      <div>
-        <p className="mb-2 text-base font-medium">
+      <section className="bg-card min-w-0 overflow-hidden rounded-lg border">
+        <h3 className="bg-muted/70 border-b px-4 py-2.5 text-base font-semibold">
           Спецификация (списание лимитов подразделений)
-        </p>
+        </h3>
         {contract.items.length === 0 ? (
-          <p className="text-muted-foreground text-base">
+          <p className="text-muted-foreground px-4 py-3 text-base">
             В договоре нет строк списания лимитов подразделений.
           </p>
         ) : (
@@ -164,7 +185,7 @@ export const ContractDetailBody = ({ contract, plan }: Props) => {
             </TableBody>
           </Table>
         )}
-      </div>
+      </section>
 
       <div>
         <p className="mb-2 text-base font-medium">Квартальный план/факт</p>
@@ -172,6 +193,7 @@ export const ContractDetailBody = ({ contract, plan }: Props) => {
           key={contract.id}
           contract={contract}
           plan={plan}
+          onAddPayment={onAddPayment}
         />
       </div>
     </div>

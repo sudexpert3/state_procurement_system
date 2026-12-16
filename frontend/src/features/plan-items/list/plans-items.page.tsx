@@ -1,7 +1,7 @@
 import type { ColumnFiltersState, OnChangeFn } from "@tanstack/react-table";
 import type { PlanItemShort } from "@/shared/api/schema";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { Loader2Icon, RefreshCwIcon } from "lucide-react";
@@ -42,6 +42,61 @@ import { YearToggle } from "./year-toggle";
 // сумма сознательно не блокирует отрисовку самого списка — обновляется с
 // задержкой, список — сразу.
 const FULL_YEAR_LIMIT = 10000;
+
+type RegistryFiltersState = {
+  functionalCode?: string;
+  economicCode?: string;
+  internalEconomicCode?: string;
+  buyerFilter: BuyerFilterValue;
+  departmentFilter: DepartmentFilterValue;
+  beneficiaryDepartments?: string;
+  hasContracts?: "all" | "true" | "false";
+  search?: string;
+  statusCategoryFilter: StatusCategoryFilterValue;
+  planSharesUnsetFilter: boolean;
+};
+
+const isHasContractsFilter = (
+  value: string | null,
+): value is "all" | "true" | "false" =>
+  value === "all" || value === "true" || value === "false";
+
+const readUrlFilters = (params: URLSearchParams) => {
+  const filters: Partial<RegistryFiltersState> = {};
+  const textParams = {
+    functionalCode: "functional_code",
+    economicCode: "economic_code",
+    internalEconomicCode: "internal_economic_code",
+    beneficiaryDepartments: "beneficiary_departments",
+    search: "search",
+  } as const;
+  for (const key of Object.keys(textParams) as (keyof typeof textParams)[]) {
+    const value = params.get(textParams[key]);
+    if (value !== null) filters[key] = value;
+  }
+
+  const buyer = params.get("buyer");
+  if (buyer !== null) filters.buyerFilter = Number(buyer);
+  else if (params.has("buyer_unset")) filters.buyerFilter = "unset";
+
+  const department = params.get("department");
+  if (department !== null) filters.departmentFilter = Number(department);
+
+  const hasContracts = params.get("has_contracts");
+  if (isHasContractsFilter(hasContracts)) filters.hasContracts = hasContracts;
+
+  const statusCategory = params.get("status_category");
+  if (statusCategory !== null) {
+    filters.statusCategoryFilter = statusCategory as StatusCategoryFilterValue;
+  }
+
+  const planSharesUnset = params.get("plan_shares_unset");
+  if (planSharesUnset !== null) {
+    filters.planSharesUnsetFilter = planSharesUnset === "true";
+  }
+
+  return filters;
+};
 
 const PlansItemsPage = () => {
   const navigate = useNavigate();
@@ -88,49 +143,40 @@ const PlansItemsPage = () => {
   // browser back/forward с сохранённой строкой запроса), а если его нет
   // (переход по ссылке сайдбара без query) — откат на последнее значение из
   // localStorage.
-  const [storedFilters, setStoredFilters] = useLocalStorageState<{
-    functionalCode?: string;
-    economicCode?: string;
-    internalEconomicCode?: string;
-    buyerFilter: BuyerFilterValue;
-    departmentFilter: DepartmentFilterValue;
-    statusCategoryFilter: StatusCategoryFilterValue;
-    planSharesUnsetFilter: boolean;
-  }>("plan-items-list:filters", {
-    buyerFilter: "all",
-    departmentFilter: "all",
-    statusCategoryFilter: "active",
-    planSharesUnsetFilter: false,
-  });
+  const [storedFilters, setStoredFilters] =
+    useLocalStorageState<RegistryFiltersState>("plan-items-list:filters", {
+      buyerFilter: "all",
+      departmentFilter: "all",
+      statusCategoryFilter: "active",
+      planSharesUnsetFilter: false,
+    });
 
-  const functionalCode =
-    searchParams.get("functional_code") ?? storedFilters.functionalCode;
-  const economicCode =
-    searchParams.get("economic_code") ?? storedFilters.economicCode;
-  const internalEconomicCode =
-    searchParams.get("internal_economic_code") ??
-    storedFilters.internalEconomicCode;
+  const urlFilters = useMemo(
+    () => readUrlFilters(searchParams),
+    [searchParams],
+  );
+  // Запоминаем и значения из прямых ссылок, открытых без изменения фильтров.
+  useEffect(() => {
+    if (Object.keys(urlFilters).length > 0) {
+      setStoredFilters((prev) => ({ ...prev, ...urlFilters }));
+    }
+  }, [setStoredFilters, urlFilters]);
 
-  // buyer=<id> и buyer_unset=true — взаимоисключающие параметры одного и того
-  // же select'а (см. registry-filters.tsx): "конкретный исполнитель" либо
-  // "не определён". Если в URL нет ни одного из них — откат на localStorage.
-  const buyerParam = searchParams.get("buyer");
-  const buyerUnsetParam = searchParams.get("buyer_unset");
-  const buyerFilter: BuyerFilterValue =
-    buyerParam != null
-      ? Number(buyerParam)
-      : buyerUnsetParam != null
-        ? "unset"
-        : storedFilters.buyerFilter;
+  const {
+    functionalCode,
+    economicCode,
+    internalEconomicCode,
+    buyerFilter = "all",
+    departmentFilter = "all",
+    beneficiaryDepartments: beneficiaryDepartmentsValue = "",
+    hasContracts = "all",
+    statusCategoryFilter = "active",
+    planSharesUnsetFilter = false,
+  } = { ...storedFilters, ...urlFilters };
 
-  const departmentParam = searchParams.get("department");
-  const departmentFilter: DepartmentFilterValue =
-    departmentParam != null
-      ? Number(departmentParam)
-      : storedFilters.departmentFilter;
   const beneficiaryDepartments = [
     ...new Set(
-      (searchParams.get("beneficiary_departments") ?? "")
+      beneficiaryDepartmentsValue
         .split(",")
         .map(Number)
         .filter((id) => Number.isSafeInteger(id) && id > 0),
@@ -138,22 +184,6 @@ const PlansItemsPage = () => {
   ];
   const beneficiaryDepartmentsParam =
     beneficiaryDepartments.join(",") || undefined;
-
-  // "active" — дефолт и на бэкенде (без параметра в запросе), и здесь, в т.ч.
-  // как откат для уже существующих значений в localStorage, сохранённых до
-  // появления этого фильтра (где ключа statusCategoryFilter ещё не было).
-  const hasContracts = searchParams.get("has_contracts") ?? "all";
-  const statusCategoryParam = searchParams.get("status_category");
-  const statusCategoryFilter: StatusCategoryFilterValue =
-    (statusCategoryParam as StatusCategoryFilterValue | null) ??
-    storedFilters.statusCategoryFilter ??
-    "active";
-
-  const planSharesUnsetParam = searchParams.get("plan_shares_unset");
-  const planSharesUnsetFilter: boolean =
-    planSharesUnsetParam != null
-      ? planSharesUnsetParam === "true"
-      : (storedFilters.planSharesUnsetFilter ?? false);
 
   // Колоночные фильтры (функц./эконом./внутренний ЭКР код) передаются в
   // DataTable как controlled columnFilters — их значения нужны и снаружи,
@@ -245,15 +275,30 @@ const PlansItemsPage = () => {
   };
 
   const handleBeneficiaryDepartmentsChange = (ids: number[]) => {
+    const value = [...ids].sort((a, b) => a - b).join(",");
+    setStoredFilters((prev) => ({ ...prev, beneficiaryDepartments: value }));
     setSearchParams((prev) => {
       const params = new URLSearchParams(prev);
-      if (ids.length) {
-        params.set(
-          "beneficiary_departments",
-          [...ids].sort((a, b) => a - b).join(","),
-        );
+      if (value) {
+        params.set("beneficiary_departments", value);
       } else {
         params.delete("beneficiary_departments");
+      }
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
+  const handleHasContractsChange = (value: string) => {
+    if (!isHasContractsFilter(value)) return;
+
+    setStoredFilters((prev) => ({ ...prev, hasContracts: value }));
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (value === "all") {
+        params.delete("has_contracts");
+      } else {
+        params.set("has_contracts", value);
       }
       params.set("offset", "0");
       return params;
@@ -315,7 +360,13 @@ const PlansItemsPage = () => {
 
   const { limit, offset, pagination, onPaginationChange } =
     useServerPagination();
-  const { search, debouncedSearch, setSearch } = useServerSearch();
+  const { search, debouncedSearch, setSearch } = useServerSearch({
+    defaultSearch: storedFilters.search,
+  });
+  const handleSearchChange = (value: string) => {
+    setStoredFilters((prev) => ({ ...prev, search: value }));
+    setSearch(value);
+  };
 
   const getRow = (row: PlanItemShort) => {
     navigate(href(ROUTES.PLAN_ITEM, { id: String(row.id) }));
@@ -436,7 +487,7 @@ const PlansItemsPage = () => {
           getRow={getRow}
           isLoading={isLoading}
           globalFilter={search}
-          onGlobalFilterChange={setSearch}
+          onGlobalFilterChange={handleSearchChange}
           columnFilters={columnFilters}
           onColumnFiltersChange={handleColumnFiltersChange}
           manualFiltering
@@ -457,15 +508,7 @@ const PlansItemsPage = () => {
                   handleBeneficiaryDepartmentsChange
                 }
                 hasContracts={hasContracts}
-                onHasContractsChange={(value) =>
-                  setSearchParams((previous) => {
-                    const params = new URLSearchParams(previous);
-                    params.delete("page");
-                    if (value === "all") params.delete("has_contracts");
-                    else params.set("has_contracts", value);
-                    return params;
-                  })
-                }
+                onHasContractsChange={handleHasContractsChange}
                 statusCategoryFilter={statusCategoryFilter}
                 onStatusCategoryFilterChange={handleStatusCategoryFilterChange}
                 planSharesUnsetFilter={planSharesUnsetFilter}

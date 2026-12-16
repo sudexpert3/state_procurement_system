@@ -141,6 +141,7 @@ export const InfoTab = ({ plan }: { plan: PlanItemFull }) => {
                     />
                     <EditableInternalEconomicClassField
                       budgetCostId={year.id}
+                      economicClassId={year.economic_class_detail?.id}
                       currentClass={year.internal_economic_class_detail ?? null}
                       canEdit={canEditDirectly}
                       onSuccess={invalidate}

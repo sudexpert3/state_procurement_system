@@ -2,7 +2,6 @@ import type {
   ApiSchemas,
   Department,
   DepartmentArticleLimit,
-  InternalEconomicCode,
 } from "@/shared/api/schema";
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -43,12 +42,10 @@ import {
 import { Input } from "@/shared/components/ui/input";
 import { RequiredField } from "@/shared/components/ui/required-field";
 import { Textarea } from "@/shared/components/ui/textarea";
-import {
-  flattenDepartments,
-  flattenInternalCodeLeaves,
-} from "@/shared/lib/helpers/flatten-tree";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
+import { useInternalEconomicCodes } from "@/shared/lib/react/use-internal-economic-codes";
 import { cn } from "@/shared/lib/utils";
 
 import { useArticleAvailability } from "./hooks/use-article-availability";
@@ -292,41 +289,14 @@ export const DepartmentLimitForm = ({
     });
   const debouncedAmount = useDebounceValue(amount, 300);
 
-  // Сужение селекта "Внутренний код ЭКР" по выбранной статье — запрос
-  // пользователя, 2026-11-27, п.6: при ?economic_class=<id> бэкенд отдаёт
-  // ПЛОСКИЙ список кодов, хоть раз встречавшихся с этой статьёй в
-  // BudgetCosts (а не дерево) — flattenInternalCodeLeaves() тут не нужен (и
-  // сломался бы на отсутствующем sub_codes) — элементы уже листья.
-  // `economic_class` — ручной/необъявленный параметр, которого нет в
-  // типизированной OpenAPI-схеме этого эндпоинта (как и соседние на других
-  // страницах — см. CurrentStatus.md). Без хотя бы одного легитимного ключа
-  // в объекте TS включает weak-type detection ("no properties in common") —
-  // `is_active: undefined` — тот же приём, что и у этого параметра в других
-  // местах, где он комбинируется с реальными query-параметрами.
-  const internalCodeQueryParams = economicClass
-    ? { is_active: undefined, economic_class: economicClass }
-    : {};
-  const internalCodeQuery = rqClient.useQuery(
-    "get",
-    "/api/internal_economic_code/",
-    { params: { query: internalCodeQueryParams } },
-  );
-  const internalCodeLeaves = useMemo(() => {
-    const data = internalCodeQuery.data ?? [];
-    if (economicClass) {
-      return data as unknown as InternalEconomicCode[];
-    }
-    return flattenInternalCodeLeaves(
-      // TODO: убрать приведение после исправления sub_codes в OpenAPI.
-      data as unknown as InternalEconomicCode[],
-    );
-  }, [internalCodeQuery.data, economicClass]);
+  const internalCodeQuery = useInternalEconomicCodes(economicClass);
+  const internalCodeLeaves = internalCodeQuery.codes;
 
   // Если статья сменилась и ранее выбранный внутренний код выпал из нового
   // (суженного) списка — сбрасываем его, а не оставляем "невидимое" значение.
   useEffect(() => {
     if (
-      !internalCodeQuery.isLoading &&
+      internalCodeQuery.isSuccess &&
       internalEconomicClass != null &&
       !internalCodeLeaves.some((c) => c.id === internalEconomicClass)
     ) {
@@ -334,7 +304,7 @@ export const DepartmentLimitForm = ({
     }
   }, [
     internalCodeLeaves,
-    internalCodeQuery.isLoading,
+    internalCodeQuery.isSuccess,
     internalEconomicClass,
     setValue,
   ]);

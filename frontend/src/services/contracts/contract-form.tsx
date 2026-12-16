@@ -3,9 +3,10 @@ import type { Contract } from "@/shared/api/schema";
 import { useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useDebounceValue } from "@siberiacancode/reactuse";
 import { format, parseISO } from "date-fns";
 import { Loader2Icon } from "lucide-react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
 import { rqClient } from "@/shared/api/instance";
@@ -25,6 +26,7 @@ import {
 } from "@/shared/components/ui/combobox";
 import { DrawerFooter } from "@/shared/components/ui/drawer";
 import { Field, FieldError, FieldLabel } from "@/shared/components/ui/field";
+import { formatByn } from "@/shared/lib/helpers/format-money";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
 import {
@@ -38,6 +40,19 @@ type ProcurementMethodNode = {
   id: number;
   name: string;
   sub_methods: ProcurementMethodNode[];
+};
+
+const toPlanOption = (position: {
+  id: number;
+  num?: string | null;
+  title?: string | null;
+}) => {
+  const title = position.title ?? "";
+  return {
+    id: position.id,
+    number: position.num ?? String(position.id),
+    title: title.length > 128 ? `${title.slice(0, 128)}…` : title,
+  };
 };
 
 const flattenProcurementMethods = (
@@ -73,10 +88,12 @@ type Props = {
     id: number;
     plan_purchase?: number;
     num?: string | null;
+    title?: string;
     buyer_detail?: { id: number } | null;
   };
   onCancel: () => void;
   onSuccess: (contract: Contract) => void;
+  onOpenLinkedContract?: (contract: Contract) => void;
 };
 
 /**
@@ -90,10 +107,21 @@ export const ContractForm = ({
   initialPlan,
   onCancel,
   onSuccess,
+  onOpenLinkedContract,
 }: Props) => {
   const [serverErrors, setServerErrors] = useState<[string, string][]>([]);
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
   const isEdit = item !== null;
+  const [isLinking, setIsLinking] = useState(false);
+  const [targetContract, setTargetContract] = useState<Contract | null>(null);
+  const [contractSearch, setContractSearch] = useState("");
+  const search = useDebounceValue(contractSearch.trim(), 300);
+  const linkOptions = rqClient.useQuery(
+    "get",
+    "/api/contracts/",
+    { params: { query: { search: search || undefined, limit: 30 } } },
+    { enabled: isLinking },
+  );
 
   const [selectedPurchase, setSelectedPurchase] = useState<number>();
   const currentYear = new Date().getFullYear();
@@ -109,13 +137,13 @@ export const ContractForm = ({
   const planOptions = new Map(
     (plansQuery.data?.results ?? []).map((plan) => [
       plan.id,
-      [plan.num, plan.title].filter(Boolean).join(" — "),
+      toPlanOption(plan),
     ]),
   );
   if (initialPlan && !planOptions.has(initialPlan.id))
-    planOptions.set(initialPlan.id, initialPlan.num ?? String(initialPlan.id));
+    planOptions.set(initialPlan.id, toPlanOption(initialPlan));
   if (item?.plan_item && !planOptions.has(item.plan_item)) {
-    planOptions.set(item.plan_item, String(item.plan_item));
+    planOptions.set(item.plan_item, toPlanOption({ id: item.plan_item }));
   }
 
   const suppliersQuery = rqClient.useQuery("get", "/api/suppliers/");
@@ -187,6 +215,16 @@ export const ContractForm = ({
     defaultValues: formValues,
   });
   const { control, handleSubmit } = form;
+  const selectedPlanId = useWatch({ control, name: "plan_item" });
+  const alreadyLinked =
+    isLinking &&
+    targetContract !== null &&
+    selectedPlanId != null &&
+    (targetContract.plan_item === selectedPlanId ||
+      targetContract.items.some(
+        (line) =>
+          line.plan_item === selectedPlanId && line.is_active_budget_line,
+      ));
 
   const handleSuccess = (message: string, contract: Contract) => {
     queryClient.invalidateQueries({ queryKey: ["get", "/api/contracts/"] });
@@ -226,6 +264,43 @@ export const ContractForm = ({
       return;
     }
     handleHttpError(error, "Не удалось сохранить договор", true);
+  };
+
+  const attach = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (alreadyLinked) return;
+    const { plan_item, specification } = form.getValues();
+    if (!targetContract || !plan_item || !specification.length) {
+      setServerErrors([
+        [
+          "Привязка договора",
+          "Выберите договор и пункт плана, затем добавьте строку спецификации.",
+        ],
+      ]);
+      return;
+    }
+    setServerErrors([]);
+    if (!(await form.trigger("specification"))) return;
+    updateMutation.mutate(
+      {
+        params: { path: { id: targetContract.id } },
+        body: {
+          attachment_plan_item: plan_item,
+          specification: specification.map(
+            ({ plan_share, title, contract_amount, contract_cost }) => ({
+              plan_share,
+              title,
+              contract_amount,
+              contract_cost,
+            }),
+          ),
+        },
+      },
+      {
+        onSuccess: (contract) => handleSuccess("Договор привязан", contract),
+        onError: handleSaveError,
+      },
+    );
   };
 
   const submit = handleSubmit((values) => {
@@ -300,9 +375,37 @@ export const ContractForm = ({
 
   return (
     <div ref={portalContainerRef} className="contents">
+      {!isEdit && (
+        <div className="flex flex-wrap gap-2 px-4 pb-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={isLinking ? "outline" : "secondary"}
+            aria-pressed={!isLinking}
+            disabled={isPending}
+            onClick={() => {
+              setIsLinking(false);
+              setServerErrors([]);
+            }}>
+            Новый договор
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={isLinking ? "secondary" : "outline"}
+            aria-pressed={isLinking}
+            disabled={isPending}
+            onClick={() => {
+              setIsLinking(true);
+              setServerErrors([]);
+            }}>
+            Привязать существующий договор
+          </Button>
+        </div>
+      )}
       <form
         id="contract-form"
-        onSubmit={submit}
+        onSubmit={isLinking ? attach : submit}
         className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
         {serverErrors.length > 0 && (
           <ul role="alert" className="text-destructive text-sm">
@@ -312,6 +415,82 @@ export const ContractForm = ({
               </li>
             ))}
           </ul>
+        )}
+        {isLinking && (
+          <Field>
+            <FieldLabel htmlFor="contract-attachment">
+              Договор из реестра
+            </FieldLabel>
+            <Combobox
+              items={linkOptions.data?.results ?? []}
+              value={targetContract}
+              onValueChange={setTargetContract}
+              isItemEqualToValue={(option, value) => option?.id === value?.id}
+              onInputValueChange={(value, details) => {
+                if (details?.reason === "input-change" || !value)
+                  setContractSearch(value);
+              }}
+              filter={null}
+              itemToStringLabel={(contract) =>
+                [contract?.number, contract?.supplier_detail?.name]
+                  .filter(Boolean)
+                  .join(" · ")
+              }
+              itemToStringValue={(contract) =>
+                contract ? String(contract.id) : ""
+              }>
+              <ComboboxInput
+                id="contract-attachment"
+                className="w-full"
+                placeholder="Поиск по номеру или контрагенту"
+                showClear
+              />
+              <ComboboxContent
+                portalContainer={portalContainerRef}
+                className="min-w-0">
+                <ComboboxEmpty>
+                  {linkOptions.isFetching
+                    ? "Загрузка…"
+                    : linkOptions.isError
+                      ? "Не удалось загрузить договоры"
+                      : "Договоры не найдены"}
+                </ComboboxEmpty>
+                <ComboboxList>
+                  {(contract) => (
+                    <ComboboxItem
+                      key={contract.id}
+                      value={contract}
+                      className="wrap-anywhere whitespace-normal">
+                      {contract.number}
+                      {contract.supplier_detail?.name &&
+                        ` · ${contract.supplier_detail.name}`}
+                    </ComboboxItem>
+                  )}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
+            {targetContract && (
+              <p className="text-muted-foreground text-sm">
+                Сумма договора {formatByn(targetContract.total_cost)}
+              </p>
+            )}
+            {alreadyLinked && targetContract && (
+              <div className="flex flex-wrap items-center gap-2">
+                <p role="status" className="text-muted-foreground text-sm">
+                  Договор уже привязан к выбранной позиции плана.
+                </p>
+                {onOpenLinkedContract && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onOpenLinkedContract(targetContract)}>
+                    Открыть договор
+                  </Button>
+                )}
+              </div>
+            )}
+          </Field>
         )}
         <Controller
           control={control}
@@ -343,282 +522,346 @@ export const ContractForm = ({
               <FieldLabel htmlFor="contract-plan-item">
                 Пункт плана закупок
               </FieldLabel>
-              <select
-                id="contract-plan-item"
-                className="bg-background rounded-md border p-2"
-                value={field.value ?? ""}
-                onChange={(event) =>
-                  field.onChange(Number(event.target.value) || null)
-                }>
-                <option value="">Не выбран</option>
-                {[...planOptions].map(([id, num]) => (
-                  <option key={id} value={id}>
-                    {num}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-        />
-        <DatePickerField
-          control={control}
-          name="received_date"
-          label="Дата поступления в ООБФиЦ"
-          className="w-fit max-w-full"
-        />
-        <InputField
-          control={control}
-          name="number"
-          label="№ договора"
-          placeholder="52311"
-          required
-        />
-
-        <Controller
-          name="parent_contract"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel>Основной договор (для Доп. соглашений)</FieldLabel>
               <Combobox
-                items={parentContractOptions}
-                value={
-                  parentContractOptions.find((c) => c.id === field.value) ??
-                  null
+                items={[...planOptions.values()]}
+                value={planOptions.get(field.value ?? 0) ?? null}
+                isItemEqualToValue={(option, value) => option?.id === value?.id}
+                onValueChange={(position) =>
+                  field.onChange(position?.id ?? null)
                 }
-                onValueChange={(parent) => field.onChange(parent?.id ?? null)}
-                itemToStringLabel={(c) => (c ? `${c.number}` : "")}
-                itemToStringValue={(c) => (c ? String(c.id) : "")}
-                autoHighlight>
+                itemToStringLabel={(position) =>
+                  [position.number, position.title].filter(Boolean).join(" — ")
+                }
+                itemToStringValue={(position) => String(position.id)}>
                 <ComboboxInput
-                  placeholder="Поиск по номеру договора..."
-                  disabled={contractsQuery.isLoading}
+                  ref={field.ref}
+                  id="contract-plan-item"
+                  onBlur={field.onBlur}
+                  className="w-full min-w-0"
+                  placeholder="Поиск по номеру или наименованию"
                   showClear
-                  aria-invalid={fieldState.invalid}
                 />
-                <ComboboxContent portalContainer={portalContainerRef}>
+                <ComboboxContent
+                  portalContainer={portalContainerRef}
+                  className="min-w-0">
                   <ComboboxEmpty>
-                    {contractsQuery.isLoading ? "Загрузка..." : "Не найдено"}
+                    {plansQuery.isFetching
+                      ? "Загрузка…"
+                      : "Пункты плана не найдены"}
                   </ComboboxEmpty>
                   <ComboboxList>
-                    {(c) => (
-                      <ComboboxItem key={c.id} value={c}>
-                        {c.number} — {c.supplier_detail.name}
+                    {(position) => (
+                      <ComboboxItem
+                        key={position.id}
+                        value={position}
+                        className="wrap-anywhere whitespace-normal">
+                        <div className="min-w-0">
+                          <div className="font-medium">{position.number}</div>
+                          {position.title && (
+                            <div className="text-muted-foreground">
+                              {position.title}
+                            </div>
+                          )}
+                        </div>
                       </ComboboxItem>
                     )}
                   </ComboboxList>
                 </ComboboxContent>
               </Combobox>
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
             </Field>
           )}
         />
+        {!isLinking && (
+          <>
+            <DatePickerField
+              control={control}
+              name="received_date"
+              label="Дата поступления в ООБФиЦ"
+              className="w-fit max-w-full"
+            />
+            <InputField
+              control={control}
+              name="number"
+              label="№ договора"
+              placeholder="52311"
+              required
+            />
 
-        <DatePickerField
-          control={control}
-          name="contract_date"
-          label="Дата заключения"
-          placeholder="Выберите дату"
-        />
+            <Controller
+              name="parent_contract"
+              control={control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>
+                    Основной договор (для Доп. соглашений)
+                  </FieldLabel>
+                  <Combobox
+                    items={parentContractOptions}
+                    value={
+                      parentContractOptions.find((c) => c.id === field.value) ??
+                      null
+                    }
+                    onValueChange={(parent) =>
+                      field.onChange(parent?.id ?? null)
+                    }
+                    itemToStringLabel={(c) => (c ? `${c.number}` : "")}
+                    itemToStringValue={(c) => (c ? String(c.id) : "")}
+                    autoHighlight>
+                    <ComboboxInput
+                      placeholder="Поиск по номеру договора..."
+                      disabled={contractsQuery.isLoading}
+                      showClear
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <ComboboxContent portalContainer={portalContainerRef}>
+                      <ComboboxEmpty>
+                        {contractsQuery.isLoading
+                          ? "Загрузка..."
+                          : "Не найдено"}
+                      </ComboboxEmpty>
+                      <ComboboxList>
+                        {(c) => (
+                          <ComboboxItem key={c.id} value={c}>
+                            {c.number} — {c.supplier_detail.name}
+                          </ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxContent>
+                  </Combobox>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
 
-        <Controller
-          name="supplier"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel>Контрагент (поставщик)</FieldLabel>
-              <Combobox
-                items={suppliers}
-                value={
-                  suppliers.find((s) => s.id === field.value) ??
-                  (item?.supplier_detail.id === field.value
-                    ? item?.supplier_detail
-                    : null)
-                }
-                onValueChange={(supplier) =>
-                  field.onChange(supplier?.id ?? null)
-                }
-                itemToStringLabel={(s) =>
-                  s
-                    ? [s.name, s.unp && `УНП ${s.unp}`]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : ""
-                }
-                itemToStringValue={(s) => (s ? String(s.id) : "")}
-                autoHighlight>
-                <ComboboxInput
-                  placeholder="Поиск по наименованию или УНП"
-                  disabled={suppliersQuery.isLoading}
-                  showClear
-                  aria-invalid={fieldState.invalid}
-                />
-                <ComboboxContent portalContainer={portalContainerRef}>
-                  <ComboboxEmpty>
-                    {suppliersQuery.isLoading ? "Загрузка..." : "Не найдено"}
-                  </ComboboxEmpty>
-                  <ComboboxList>
-                    {(s) => (
-                      <ComboboxItem key={s.id} value={s}>
-                        {s.name} · УНП {s.unp}
-                      </ComboboxItem>
-                    )}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-            </Field>
-          )}
-        />
+            <DatePickerField
+              control={control}
+              name="contract_date"
+              label="Дата заключения"
+              placeholder="Выберите дату"
+            />
 
-        <InputField
-          control={control}
-          name="total_cost"
-          label="Сумма договора, BYN"
-          placeholder="0.00"
-          type="number"
-          step="0.01"
-          min={0}
-          required
-        />
+            <Controller
+              name="supplier"
+              control={control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Контрагент (поставщик)</FieldLabel>
+                  <Combobox
+                    items={suppliers}
+                    value={
+                      suppliers.find((s) => s.id === field.value) ??
+                      (item?.supplier_detail.id === field.value
+                        ? item?.supplier_detail
+                        : null)
+                    }
+                    onValueChange={(supplier) =>
+                      field.onChange(supplier?.id ?? null)
+                    }
+                    itemToStringLabel={(s) =>
+                      s
+                        ? [s.name, s.unp && `УНП ${s.unp}`]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : ""
+                    }
+                    itemToStringValue={(s) => (s ? String(s.id) : "")}
+                    autoHighlight>
+                    <ComboboxInput
+                      placeholder="Поиск по наименованию или УНП"
+                      disabled={suppliersQuery.isLoading}
+                      showClear
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <ComboboxContent portalContainer={portalContainerRef}>
+                      <ComboboxEmpty>
+                        {suppliersQuery.isLoading
+                          ? "Загрузка..."
+                          : "Не найдено"}
+                      </ComboboxEmpty>
+                      <ComboboxList>
+                        {(s) => (
+                          <ComboboxItem key={s.id} value={s}>
+                            {s.name} · УНП {s.unp}
+                          </ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxContent>
+                  </Combobox>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
 
-        <DatePickerField
-          control={control}
-          name="planned_delivery_date"
-          label="Плановая дата исполнения"
-          placeholder="Выберите дату"
-        />
+            <InputField
+              control={control}
+              name="total_cost"
+              label="Сумма договора, BYN"
+              placeholder="0.00"
+              type="number"
+              step="0.01"
+              min={0}
+              required
+            />
 
-        <Controller
-          name="buyer"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel>Закупщик</FieldLabel>
-              <Combobox
-                items={buyersQuery.data ?? []}
-                value={
-                  (buyersQuery.data ?? []).find((b) => b.id === field.value) ??
-                  null
-                }
-                onValueChange={(buyer) => field.onChange(buyer?.id ?? null)}
-                itemToStringLabel={(b) => b?.shot_name ?? ""}
-                itemToStringValue={(b) => (b ? String(b.id) : "")}
-                autoHighlight>
-                <ComboboxInput
-                  placeholder="Поиск по ФИО..."
-                  disabled={buyersQuery.isLoading}
-                  showClear
-                  aria-invalid={fieldState.invalid}
-                />
-                <ComboboxContent portalContainer={portalContainerRef}>
-                  <ComboboxEmpty>
-                    {buyersQuery.isLoading ? "Загрузка..." : "Не найдено"}
-                  </ComboboxEmpty>
-                  <ComboboxList>
-                    {(b) => (
-                      <ComboboxItem key={b.id} value={b}>
-                        {b.shot_name}
-                      </ComboboxItem>
-                    )}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-            </Field>
-          )}
-        />
+            <DatePickerField
+              control={control}
+              name="planned_delivery_date"
+              label="Плановая дата исполнения"
+              placeholder="Выберите дату"
+              className="w-fit max-w-full [&_label]:whitespace-nowrap"
+            />
 
-        <Controller
-          name="procurement_method_detail"
-          control={control}
-          render={({ field, fieldState }) => (
-            <Field data-invalid={fieldState.invalid}>
-              <FieldLabel>Вид процедуры закупки</FieldLabel>
-              <Combobox
-                items={procurementMethods}
-                value={
-                  procurementMethods.find((m) => m.id === field.value) ?? null
-                }
-                onValueChange={(method) => field.onChange(method?.id ?? null)}
-                itemToStringLabel={(m) => m?.name ?? ""}
-                itemToStringValue={(m) => (m ? String(m.id) : "")}
-                autoHighlight>
-                <ComboboxInput
-                  placeholder="Поиск по наименованию..."
-                  disabled={procurementMethodsQuery.isLoading}
-                  showClear
-                  aria-invalid={fieldState.invalid}
-                />
-                <ComboboxContent portalContainer={portalContainerRef}>
-                  <ComboboxEmpty>
-                    {procurementMethodsQuery.isLoading
-                      ? "Загрузка..."
-                      : "Не найдено"}
-                  </ComboboxEmpty>
-                  <ComboboxList>
-                    {(m) => (
-                      <ComboboxItem key={m.id} value={m}>
-                        {m.name}
-                      </ComboboxItem>
-                    )}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
-              {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-            </Field>
-          )}
-        />
+            <Controller
+              name="buyer"
+              control={control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Закупщик</FieldLabel>
+                  <Combobox
+                    items={buyersQuery.data ?? []}
+                    value={
+                      (buyersQuery.data ?? []).find(
+                        (b) => b.id === field.value,
+                      ) ?? null
+                    }
+                    onValueChange={(buyer) => field.onChange(buyer?.id ?? null)}
+                    itemToStringLabel={(b) => b?.shot_name ?? ""}
+                    itemToStringValue={(b) => (b ? String(b.id) : "")}
+                    autoHighlight>
+                    <ComboboxInput
+                      placeholder="Поиск по ФИО..."
+                      disabled={buyersQuery.isLoading}
+                      showClear
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <ComboboxContent portalContainer={portalContainerRef}>
+                      <ComboboxEmpty>
+                        {buyersQuery.isLoading ? "Загрузка..." : "Не найдено"}
+                      </ComboboxEmpty>
+                      <ComboboxList>
+                        {(b) => (
+                          <ComboboxItem key={b.id} value={b}>
+                            {b.shot_name}
+                          </ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxContent>
+                  </Combobox>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
 
-        <TextAreaField
-          control={control}
-          name="payment_terms"
-          label="Условия оплаты"
-          placeholder="Например: оплата 1 раз в квартал по 18 150,0 р."
-        />
+            <Controller
+              name="procurement_method_detail"
+              control={control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Вид процедуры закупки</FieldLabel>
+                  <Combobox
+                    items={procurementMethods}
+                    value={
+                      procurementMethods.find((m) => m.id === field.value) ??
+                      null
+                    }
+                    onValueChange={(method) =>
+                      field.onChange(method?.id ?? null)
+                    }
+                    itemToStringLabel={(m) => m?.name ?? ""}
+                    itemToStringValue={(m) => (m ? String(m.id) : "")}
+                    autoHighlight>
+                    <ComboboxInput
+                      placeholder="Поиск по наименованию..."
+                      disabled={procurementMethodsQuery.isLoading}
+                      showClear
+                      aria-invalid={fieldState.invalid}
+                    />
+                    <ComboboxContent portalContainer={portalContainerRef}>
+                      <ComboboxEmpty>
+                        {procurementMethodsQuery.isLoading
+                          ? "Загрузка..."
+                          : "Не найдено"}
+                      </ComboboxEmpty>
+                      <ComboboxList>
+                        {(m) => (
+                          <ComboboxItem key={m.id} value={m}>
+                            {m.name}
+                          </ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxContent>
+                  </Combobox>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
 
-        <InputField
-          control={control}
-          name="construction_type"
-          label="Вид строительных работ / объект строительства"
-          placeholder="Необязательно"
-        />
+            <TextAreaField
+              control={control}
+              name="payment_terms"
+              label="Условия оплаты"
+              placeholder="Например: оплата 1 раз в квартал по 18 150,0 р."
+            />
 
-        <InputField
-          control={control}
-          name="fixed_assets_plan_item"
-          label="Пункт перечня основных средств"
-          placeholder="Необязательно"
-        />
+            <InputField
+              control={control}
+              name="construction_type"
+              label="Вид строительных работ / объект строительства"
+              placeholder="Необязательно"
+            />
 
-        <TextAreaField
-          control={control}
-          name="notice"
-          label="Примечание / дополнительная информация"
-        />
+            <InputField
+              control={control}
+              name="fixed_assets_plan_item"
+              label="Пункт перечня основных средств"
+              placeholder="Необязательно"
+            />
 
-        <Controller
-          name="is_registered_in_treasury"
-          control={control}
-          render={({ field }) => (
-            <Field orientation="horizontal">
-              <Checkbox
-                checked={field.value}
-                onCheckedChange={(checked) => field.onChange(checked === true)}
-              />
-              <FieldLabel className="font-normal">
-                Регистрация в территориальном казначействе
-              </FieldLabel>
-            </Field>
-          )}
-        />
-        <ContractSpecificationFields contract={item} form={form} />
+            <TextAreaField
+              control={control}
+              name="notice"
+              label="Примечание / дополнительная информация"
+            />
+
+            <Controller
+              name="is_registered_in_treasury"
+              control={control}
+              render={({ field }) => (
+                <Field orientation="horizontal">
+                  <Checkbox
+                    checked={field.value}
+                    onCheckedChange={(checked) =>
+                      field.onChange(checked === true)
+                    }
+                  />
+                  <FieldLabel className="font-normal">
+                    Регистрация в территориальном казначействе
+                  </FieldLabel>
+                </Field>
+              )}
+            />
+          </>
+        )}
+        {!alreadyLinked && (
+          <ContractSpecificationFields contract={item} form={form} />
+        )}
       </form>
 
       <DrawerFooter>
-        <Button type="submit" form="contract-form" disabled={isPending}>
+        <Button
+          type="submit"
+          form="contract-form"
+          disabled={isPending || alreadyLinked}>
           {isPending && <Loader2Icon size={16} className="animate-spin" />}
-          {isEdit ? "Сохранить" : "Добавить"}
+          {isLinking ? "Привязать" : isEdit ? "Сохранить" : "Добавить"}
         </Button>
         <Button
           type="button"

@@ -2,17 +2,27 @@ import type { Contract, PlanItemFull } from "@/shared/api/schema";
 
 import { useMemo, useState } from "react";
 
-import { PencilIcon } from "lucide-react";
+import { ChevronDownIcon, PencilIcon } from "lucide-react";
 
 import { useCurrentUser } from "@/services/auth";
 import {
   ContractDetailBody,
   ContractForm,
   ContractRegistration,
+  EditablePaymentTermsField,
+  type QuarterlyPaymentTarget,
 } from "@/services/contracts";
+import { PaymentForm } from "@/services/payments";
+import { rqClient } from "@/shared/api/instance";
+import { queryClient } from "@/shared/api/query-client";
 import { SectionCard } from "@/shared/components/section-card";
 import { Button } from "@/shared/components/ui/button";
 import { CardContent } from "@/shared/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/shared/components/ui/collapsible";
 import {
   Drawer,
   DrawerContent,
@@ -20,28 +30,191 @@ import {
   DrawerTitle,
 } from "@/shared/components/ui/drawer";
 import { Skeleton } from "@/shared/components/ui/skeleton";
-import { formatMoney } from "@/shared/lib/helpers/format-money";
+import { formatDate } from "@/shared/lib/helpers/format-date";
+import { formatByn, formatMoney } from "@/shared/lib/helpers/format-money";
 import { cn } from "@/shared/lib/utils";
 
 import { StatCard } from "../components/stat-card";
 
-import { ContractPickerList, usePlanItemContracts } from "./contract-picker";
+import { ContractPaymentBalance } from "./contract-payment-balance";
+import { getContractPaymentTotals } from "./contract-payment-totals";
+import { usePlanItemContracts } from "./contract-picker";
 
-// Таб «Договоры» на карточке позиции плана — договоры, привязанные к этому
-// пункту через ContractItem (фильтр `?plan_item=` бэкенд добавил 2026-11-17,
-// см. CurrentStatus.md). 0 → сообщение, 1 → сразу карточка, >1 → список +
-// карточка выбранного.
+const ContractCard = ({
+  contract,
+  plan,
+  buyerName,
+  defaultOpen,
+  onEdit,
+  onAddPayment,
+}: {
+  contract: Contract;
+  plan: PlanItemFull;
+  buyerName?: string;
+  defaultOpen: boolean;
+  onEdit?: () => void;
+  onAddPayment: (target: QuarterlyPaymentTarget) => void;
+}) => {
+  const [open, setOpen] = useState(defaultOpen);
+  const { paidCents, balanceCents, totalCents } =
+    getContractPaymentTotals(contract);
+  const mainFields = [
+    { label: "Контрагент", value: contract.supplier_detail.name },
+    {
+      label: "Дата заключения",
+      value: formatDate(contract.contract_date ?? undefined),
+    },
+    { label: "Сумма договора", value: formatByn(contract.total_cost) },
+    { label: "Сумма оплат по договору", value: formatByn(paidCents / 100) },
+    {
+      label: "Остаток денег по договору",
+      value: (
+        <ContractPaymentBalance
+          balanceCents={balanceCents}
+          totalCents={totalCents}
+          className="text-lg font-bold"
+        />
+      ),
+    },
+  ];
+  const otherFields = [
+    {
+      label: "Дата поступления в ООБФиЦ",
+      value: formatDate(contract.received_date),
+    },
+    {
+      label: "Плановая дата исполнения",
+      value: formatDate(contract.planned_delivery_date),
+    },
+    { label: "Закупщик", value: buyerName },
+  ];
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="rounded-md border">
+      <div className="flex items-start justify-between gap-2 px-4 py-2">
+        <h3 className="min-w-0 text-xl font-bold wrap-break-word">
+          Договор № {contract.number}
+        </h3>
+        <div className="flex shrink-0 items-center gap-1">
+          {onEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Редактировать договор № ${contract.number}`}
+              onClick={onEdit}>
+              <PencilIcon size={16} aria-hidden="true" />
+              <span className="hidden sm:inline">Редактировать договор</span>
+            </Button>
+          )}
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`${open ? "Свернуть" : "Раскрыть"} договор № ${contract.number}`}>
+              <ChevronDownIcon
+                aria-hidden="true"
+                className="size-5 transition-transform group-data-[state=open]/button:rotate-180"
+              />
+            </Button>
+          </CollapsibleTrigger>
+        </div>
+      </div>
+
+      <dl className="space-y-2 px-4 pt-1 pb-3">
+        <div className="flex flex-wrap gap-x-6 gap-y-1">
+          {mainFields.map(({ label, value }) => (
+            <div key={label} className="min-w-0 wrap-break-word">
+              <dt className="inline">{label}: </dt>
+              <dd className="inline text-lg font-bold">{value || "—"}</dd>
+            </div>
+          ))}
+        </div>
+        <div>
+          <dt className="flex items-center gap-1">
+            Условия оплаты:
+            {open && onEdit && (
+              <EditablePaymentTermsField
+                contractId={contract.id}
+                paymentTerms={contract.payment_terms ?? null}
+                canEdit
+                actionOnly
+              />
+            )}
+          </dt>
+          <dd className="text-lg font-bold wrap-break-word whitespace-pre-line">
+            {contract.payment_terms || "—"}
+          </dd>
+        </div>
+        <div className="grid gap-x-4 gap-y-2 sm:grid-cols-3">
+          {otherFields.map(({ label, value }) => (
+            <div key={label}>
+              <dt className="text-muted-foreground text-xs">{label}</dt>
+              <dd className="text-lg font-bold wrap-break-word">
+                {value || "—"}
+              </dd>
+            </div>
+          ))}
+        </div>
+      </dl>
+
+      <CollapsibleContent className="space-y-2 border-t">
+        {onEdit && !contract.contract_date && (
+          <div className="bg-yellow-50 p-2">
+            <ContractRegistration item={contract} />
+          </div>
+        )}
+        <ContractDetailBody
+          contract={contract}
+          plan={plan}
+          showSummary={false}
+          onAddPayment={onAddPayment}
+        />
+      </CollapsibleContent>
+    </Collapsible>
+  );
+};
+
 export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
-  const { contracts, isLoading, selectedContract, setSelectedId } =
-    usePlanItemContracts(plan.id);
+  const { contracts, contractCount, isLoading } = usePlanItemContracts(plan.id);
 
   const [editor, setEditor] = useState<{ item: Contract | null } | null>(null);
+  const [savedContractId, setSavedContractId] = useState<number | null>(null);
+  const [paymentDraft, setPaymentDraft] = useState<{
+    contract: Contract;
+    target: QuarterlyPaymentTarget;
+  } | null>(null);
   const { data: user } = useCurrentUser();
+  const { data: buyers } = rqClient.useQuery("get", "/api/buyers/", undefined, {
+    enabled: contracts.length > 0,
+  });
+  const buyerNames = new Map(
+    buyers?.map((buyer) => [buyer.id, buyer.shot_name]),
+  );
   const canEdit = user?.role === "ADMIN_MAIN" || user?.role === "FINANCIER";
   const planTotal = Number(plan.aggregated_cost?.total_cost ?? 0);
   const contractsTotal = useMemo(
-    () => contracts.reduce((sum, c) => sum + Number(c.total_cost), 0),
-    [contracts],
+    () =>
+      contracts.reduce((sum, contract) => {
+        const shared =
+          (contract.plan_item != null && contract.plan_item !== plan.id) ||
+          contract.items.some(
+            (line) => line.plan_item != null && line.plan_item !== plan.id,
+          );
+        if (!shared) return sum + Number(contract.total_cost);
+        return contract.items.reduce(
+          (total, line) =>
+            line.plan_item === plan.id && line.is_active_budget_line
+              ? total + Number(line.contract_cost)
+              : total,
+          sum,
+        );
+      }, 0),
+    [contracts, plan.id],
   );
   const balance = planTotal - contractsTotal;
 
@@ -69,18 +242,23 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
             </DrawerHeader>
             {editor && (
               <ContractForm
+                key={editor.item?.id ?? "new"}
                 item={editor.item}
                 initialPlan={{
                   id: plan.id,
                   plan_purchase: plan.plan_purchase,
                   num: plan.num,
+                  title: plan.title,
                   buyer_detail: plan.buyer_detail as unknown as {
                     id: number;
                   } | null,
                 }}
                 onCancel={() => setEditor(null)}
+                onOpenLinkedContract={(contract) =>
+                  setEditor({ item: contract })
+                }
                 onSuccess={(contract) => {
-                  setSelectedId(contract.id);
+                  setSavedContractId(contract.id);
                   setEditor(null);
                 }}
               />
@@ -89,16 +267,16 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
         </Drawer>
         {isLoading ? (
           <Skeleton className="h-24 w-full" />
-        ) : contracts.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            По этому пункту плана договоров нет.
-          </p>
         ) : (
           <>
             <div className="flex flex-col gap-4 md:flex-row">
               <StatCard
                 title="Общая сумма позиции"
                 value={formatMoney(planTotal)}
+              />
+              <StatCard
+                title="Количество договоров"
+                value={String(contractCount)}
               />
               <StatCard
                 title="Сумма всех договоров"
@@ -111,47 +289,54 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
               />
             </div>
 
-            {contracts.length > 1 && (
-              <ContractPickerList
-                contracts={contracts}
-                onSelect={(c) => setSelectedId(c.id)}
-              />
-            )}
-
-            {selectedContract ? (
-              <div className="rounded-md border">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
-                  <h3 className="font-medium">
-                    Договор № {selectedContract.number}
-                  </h3>
-                  {canEdit && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditor({ item: selectedContract })}>
-                      <PencilIcon size={16} aria-hidden="true" />
-                      Редактировать договор
-                    </Button>
-                  )}
-                </div>
-                {canEdit && !selectedContract.contract_date && (
-                  <div className="bg-yellow-50 p-2">
-                    <ContractRegistration
-                      key={selectedContract.id}
-                      item={selectedContract}
-                    />
-                  </div>
-                )}
-                <ContractDetailBody contract={selectedContract} plan={plan} />
-              </div>
+            {contracts.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                По этому пункту плана договоров нет.
+              </p>
             ) : (
-              contracts.length > 1 && (
-                <p className="text-muted-foreground text-sm">
-                  Выберите договор в списке выше.
-                </p>
-              )
+              <ul className="space-y-3">
+                {contracts.map((contract) => (
+                  <li key={contract.id}>
+                    <ContractCard
+                      contract={contract}
+                      plan={plan}
+                      buyerName={
+                        contract.buyer == null
+                          ? undefined
+                          : buyerNames.get(contract.buyer)
+                      }
+                      defaultOpen={
+                        contractCount === 1 || contract.id === savedContractId
+                      }
+                      onEdit={
+                        canEdit
+                          ? () => setEditor({ item: contract })
+                          : undefined
+                      }
+                      onAddPayment={(target) =>
+                        setPaymentDraft({ contract, target })
+                      }
+                    />
+                  </li>
+                ))}
+              </ul>
             )}
           </>
+        )}
+        {paymentDraft && (
+          <PaymentForm
+            open
+            item={null}
+            fixedContract={paymentDraft.contract}
+            plan={plan}
+            initialQuarter={paymentDraft.target}
+            onClose={() => setPaymentDraft(null)}
+            onSuccess={() =>
+              void queryClient.invalidateQueries({
+                queryKey: ["get", "/api/payments/"],
+              })
+            }
+          />
         )}
       </CardContent>
     </SectionCard>

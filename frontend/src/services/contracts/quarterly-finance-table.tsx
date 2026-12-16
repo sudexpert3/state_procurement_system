@@ -1,13 +1,17 @@
-import type { Contract, PlanItemFull } from "@/shared/api/schema";
+import type { ApiSchemas, Contract, PlanItemFull } from "@/shared/api/schema";
+import type { FundingCodes } from "./quarterly-finance-codes";
 
 import { useState } from "react";
 
+import { PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
 import { DeleteButton } from "@/shared/components/delete-button";
+import { Badge } from "@/shared/components/ui/badge";
+import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import {
   Table,
@@ -31,12 +35,37 @@ const QUARTER_LABELS = {
   Q4: "IV квартал",
 } as const;
 
+export type QuarterlyPaymentTarget = {
+  year: number;
+  quarter: ApiSchemas["ContractQuarterlyFinance"]["quarter"];
+  codes: FundingCodes;
+};
+
+function FinanceAmount({
+  cents,
+  highlight,
+}: {
+  cents: number;
+  highlight: boolean;
+}) {
+  const amount = formatByn(cents / 100);
+  return highlight ? (
+    <Badge variant="destructive" className="h-auto text-base">
+      {amount}
+    </Badge>
+  ) : (
+    amount
+  );
+}
+
 export const QuarterlyFinanceTable = ({
   contract,
   plan: currentPlan,
+  onAddPayment,
 }: {
   contract: Contract;
   plan?: PlanItemFull;
+  onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 }) => {
   const { data: user } = useCurrentUser();
   const canEdit = user?.role === "ADMIN_MAIN" || user?.role === "FINANCIER";
@@ -74,6 +103,7 @@ export const QuarterlyFinanceTable = ({
           plan={plan}
           year={year}
           canEdit={canEdit}
+          onAddPayment={onAddPayment}
         />
       ))}
     </div>
@@ -85,11 +115,13 @@ function QuarterlyFinanceYear({
   plan,
   year,
   canEdit,
+  onAddPayment,
 }: {
   contract: Contract;
   plan?: PlanItemFull;
   year: number;
   canEdit: boolean;
+  onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 }) {
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
@@ -129,6 +161,7 @@ function QuarterlyFinanceYear({
   };
 
   const entries = query.data?.results ?? [];
+  const contractTotal = Math.round(Number(contract.total_cost) * 100);
 
   return (
     <section className="space-y-2" aria-label={`Финансовый год ${year}`}>
@@ -172,6 +205,7 @@ function QuarterlyFinanceYear({
                         ? imported[0]
                         : undefined);
                     const editAllowed = canEdit && (!unassigned || hasPlan);
+                    const remainder = planned - actual;
                     return (
                       <TableRow key={quarter}>
                         <TableCell>{QUARTER_LABELS[quarter]}</TableCell>
@@ -181,51 +215,71 @@ function QuarterlyFinanceYear({
                         </TableCell>
                         <TableCell>{codes.internal?.code ?? "—"}</TableCell>
                         <TableCell>
-                          {hasPlan ? formatByn(planned / 100) : "—"}
+                          <div className="flex items-center gap-2">
+                            {editAllowed &&
+                              (editable ? (
+                                <EditablePlannedCostField
+                                  id={editable.id}
+                                  plannedCost={editable.planned_cost ?? "0"}
+                                  canEdit
+                                  actionOnly
+                                />
+                              ) : (
+                                <EditablePlannedCostField
+                                  contractId={contract.id}
+                                  year={year}
+                                  quarter={quarter}
+                                  economicClass={codes.economic?.id}
+                                  internalEconomicClass={codes.internal?.id}
+                                  initialPlannedCost={
+                                    hasPlan
+                                      ? (planned / 100).toFixed(2)
+                                      : undefined
+                                  }
+                                  canEdit
+                                  actionOnly
+                                />
+                              ))}
+                            {hasPlan ? formatByn(planned / 100) : "—"}
+                          </div>
                         </TableCell>
-                        <TableCell>{formatByn(actual / 100)}</TableCell>
                         <TableCell>
-                          {formatByn((planned - actual) / 100)}
+                          <div className="flex items-center gap-2">
+                            {canEdit && onAddPayment && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon-sm"
+                                aria-label="Добавить платёж"
+                                title="Добавить платёж"
+                                onClick={() =>
+                                  onAddPayment({ year, quarter, codes })
+                                }>
+                                <PlusIcon aria-hidden="true" />
+                              </Button>
+                            )}
+                            {formatByn(actual / 100)}
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <FinanceAmount
+                            cents={remainder}
+                            highlight={remainder < 0}
+                          />
                         </TableCell>
                         {canEdit && (
                           <TableCell>
-                            <div className="flex items-center gap-2">
-                              {editAllowed &&
-                                (editable ? (
-                                  <EditablePlannedCostField
-                                    id={editable.id}
-                                    plannedCost={editable.planned_cost ?? "0"}
-                                    canEdit
-                                    actionOnly
-                                  />
-                                ) : (
-                                  <EditablePlannedCostField
-                                    contractId={contract.id}
-                                    year={year}
-                                    quarter={quarter}
-                                    economicClass={codes.economic?.id}
-                                    internalEconomicClass={codes.internal?.id}
-                                    initialPlannedCost={
-                                      hasPlan
-                                        ? (planned / 100).toFixed(2)
-                                        : undefined
-                                    }
-                                    canEdit
-                                    actionOnly
-                                  />
-                                ))}
-                              {saved && (
-                                <DeleteButton
-                                  onConfirm={() => handleDelete(saved.id)}
-                                  isPending={deletingId === saved.id}
-                                  description={
-                                    imported.length
-                                      ? "Будет восстановлена сумма из спецификации."
-                                      : "Плановая сумма за квартал будет удалена."
-                                  }
-                                />
-                              )}
-                            </div>
+                            {saved && (
+                              <DeleteButton
+                                onConfirm={() => handleDelete(saved.id)}
+                                isPending={deletingId === saved.id}
+                                description={
+                                  imported.length
+                                    ? "Будет восстановлена сумма из спецификации."
+                                    : "Плановая сумма за квартал будет удалена."
+                                }
+                              />
+                            )}
                           </TableCell>
                         )}
                       </TableRow>
@@ -236,8 +290,18 @@ function QuarterlyFinanceYear({
                   <TableHead scope="row" colSpan={3}>
                     Итого
                   </TableHead>
-                  <TableCell>{formatByn(group.planned / 100)}</TableCell>
-                  <TableCell>{formatByn(group.actual / 100)}</TableCell>
+                  <TableCell>
+                    <FinanceAmount
+                      cents={group.planned}
+                      highlight={group.planned > contractTotal}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <FinanceAmount
+                      cents={group.actual}
+                      highlight={group.actual < 0}
+                    />
+                  </TableCell>
                   <TableCell>
                     {formatByn((group.planned - group.actual) / 100)}
                   </TableCell>
