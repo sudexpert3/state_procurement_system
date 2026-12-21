@@ -10,6 +10,10 @@ import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 import { ROUTES } from "@/shared/model/routes";
 
+type ContractWithPlanItemDetail = Contract & {
+  plan_item_detail?: { num: string | null } | null;
+};
+
 export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
   {
     accessorKey: "number",
@@ -71,7 +75,8 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
                   id: String(row.original.plan_item),
                 })}
                 onClick={(event) => event.stopPropagation()}>
-                {`№${row.original.plan_item}`}
+                {(row.original as ContractWithPlanItemDetail).plan_item_detail
+                  ?.num ?? "—"}
               </Link>
             </span>
           )}

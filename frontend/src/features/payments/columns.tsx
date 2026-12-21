@@ -58,21 +58,22 @@ export const createColumns = (
       const { notice, procurement_title, plan_item_id, plan_item_num } =
         row.original;
       const hasPlanItem = plan_item_id != null && plan_item_num;
+      const summary = [procurement_title, notice].filter(Boolean).join(" | ");
 
       return (
         <DataTableCell className="whitespace-pre-wrap">
-          {procurement_title && <>{procurement_title} | </>}
-          {hasPlanItem ? (
-            <Link
-              className="text-primary underline-offset-4 hover:underline"
-              to={href(ROUTES.PLAN_ITEM, { id: String(plan_item_id) })}
-              onClick={(event) => event.stopPropagation()}>
-              {plan_item_num}
-            </Link>
-          ) : procurement_title ? null : (
-            notice || "—"
+          {summary && <div>{summary}</div>}
+          {hasPlanItem && (
+            <div>
+              <Link
+                className="text-primary underline-offset-4 hover:underline"
+                to={href(ROUTES.PLAN_ITEM, { id: String(plan_item_id) })}
+                onClick={(event) => event.stopPropagation()}>
+                {plan_item_num}
+              </Link>
+            </div>
           )}
-          {notice && (procurement_title || hasPlanItem) && ` | ${notice}`}
+          {!summary && !hasPlanItem && "—"}
         </DataTableCell>
       );
     },

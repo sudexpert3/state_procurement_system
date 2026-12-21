@@ -31,6 +31,10 @@ type Props = {
   onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 };
 
+type ContractWithPlanItemDetail = Contract & {
+  plan_item_detail?: { num: string | null; title: string | null } | null;
+};
+
 const ContractRegistrySummary = ({ contract }: { contract: Contract }) => {
   const { data: currentUser } = useCurrentUser();
   const canEditPaymentTerms =
@@ -92,6 +96,8 @@ export const ContractDetailBody = ({
   showSummary = true,
   onAddPayment,
 }: Props) => {
+  const planItemDetail = (contract as ContractWithPlanItemDetail)
+    .plan_item_detail;
   const parentContractQuery = rqClient.useQuery(
     "get",
     "/api/contracts/{id}/",
@@ -112,7 +118,8 @@ export const ContractDetailBody = ({
                 to={href(ROUTES.PLAN_ITEM, {
                   id: String(contract.plan_item),
                 })}>
-                {`№${contract.plan_item}`}
+                {planItemDetail?.num ?? "—"}
+                {planItemDetail?.title && ` — ${planItemDetail.title}`}
               </Link>
             }
           />
