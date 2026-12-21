@@ -10,6 +10,7 @@ from procurement.serializers.internalEconomicClassifier import InternalEconomicC
 from procurement.serializers.externalEconomicCode import ExternalEconomicCodeSerializer
 from procurement.serializers.functionalCode import FunctionalCodeSerializer
 from procurement.serializers.programCode import ProgramCodeSerializer
+from core.choices import PlanItemStatus
 from procurement.services.contract_payment_codes import (
     contract_funding_code_pairs, matching_payment_codes,
 )
@@ -34,7 +35,7 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
     """
     # Вложенные представления для удобства фронтенда — только для чтения, пишем через *_id поля
     kind_detail = KindOfPaymentSerializer(source='kind', read_only=True)
-    departments_detail = DepartmentSerializer(source='departments', many=True, read_only=True)
+    departments_detail = serializers.SerializerMethodField()
     internal_economic_class_detail = InternalEconomicClassifierSerializer(source='internal_economic_class',
                                                                            read_only=True)
     economic_class_detail = ExternalEconomicCodeSerializer(source='economic_class', read_only=True)
@@ -43,18 +44,80 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
 
     # Квартал вычисляется автоматически из payment_date в TreasuryPayment.save() — только чтение
     quarter = serializers.CharField(read_only=True)
+    procurement_title = serializers.SerializerMethodField()
+    plan_item_id = serializers.SerializerMethodField()
+    plan_item_num = serializers.SerializerMethodField()
 
     class Meta:
         model = TreasuryPayment
         fields = [
             'id', 'contract', 'quarter', 'payment_number', 'payment_year', 'payment_date',
             'save_date', 'created_at', 'changed_at', 'amount', 'kind', 'kind_detail', 'notice',
+            'procurement_title', 'plan_item_id', 'plan_item_num',
             'internal_economic_class', 'internal_economic_class_detail',
             'economic_class', 'economic_class_detail',
             'functional_class', 'functional_class_detail',
             'program_class', 'program_class_detail',
             'departments', 'departments_detail',
         ]
+
+    def _get_plan_item(self, obj):
+        first_contract_item = self._get_contract_item(obj)
+        return (
+            first_contract_item.plan_share.budget_cost.plan_item
+            if first_contract_item
+            else None
+        )
+
+    def _get_contract_item(self, obj):
+        if not obj.contract_id:
+            return None
+        contract_items = obj.contract.items.all()
+        return next(
+            (
+                item
+                for item in contract_items
+                if item.year == obj.payment_year
+                and item.plan_share.budget_cost.plan_item_id
+            ),
+            next(iter(contract_items), None),
+        )
+
+    def get_departments_detail(self, obj):
+        if not obj.contract_id:
+            return DepartmentSerializer(obj.departments.all(), many=True).data
+
+        departments_by_id = {}
+        for item in obj.contract.items.all():
+            department = item.plan_share.department
+            departments_by_id[department.pk] = department
+        return DepartmentSerializer(
+            list(departments_by_id.values()),
+            many=True,
+        ).data
+
+    def get_procurement_title(self, obj):
+        if not obj.contract_id:
+            return None
+        contract_item = self._get_contract_item(obj)
+        if contract_item and contract_item.title:
+            return contract_item.title
+        plan_item = self._get_plan_item(obj)
+        if plan_item is None:
+            return None
+        detail = (
+            plan_item.details.filter(status=PlanItemStatus.ACTIVE).first()
+            or plan_item.details.order_by('-id').first()
+        )
+        return detail.title if detail else None
+
+    def get_plan_item_id(self, obj):
+        plan_item = self._get_plan_item(obj)
+        return plan_item.pk if plan_item else None
+
+    def get_plan_item_num(self, obj):
+        plan_item = self._get_plan_item(obj)
+        return plan_item.num if plan_item else None
 
     def validate(self, attrs):
         # Прогоняем те же бизнес-проверки, что и модельный clean() внутри save() (сумма > 0,

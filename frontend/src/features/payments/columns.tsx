@@ -2,6 +2,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import type { TreasuryPayment } from "@/shared/api/schema";
 
 import { PencilIcon } from "lucide-react";
+import { href, Link } from "react-router";
 
 import { DataTableCell } from "@/shared/components/data-table/data-table-cell";
 import { DeleteButton } from "@/shared/components/delete-button";
@@ -9,6 +10,7 @@ import { Badge } from "@/shared/components/ui/badge";
 import { Button } from "@/shared/components/ui/button";
 import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
+import { ROUTES } from "@/shared/model/routes";
 
 export const createColumns = (
   onEdit: (item: TreasuryPayment) => void,
@@ -52,11 +54,28 @@ export const createColumns = (
   {
     accessorKey: "notice",
     header: "Примечание",
-    cell: ({ getValue }) => (
-      <DataTableCell className="whitespace-pre-wrap">
-        {getValue<string | null>() || "—"}
-      </DataTableCell>
-    ),
+    cell: ({ row }) => {
+      const { notice, procurement_title, plan_item_id, plan_item_num } =
+        row.original;
+      const hasPlanItem = plan_item_id != null && plan_item_num;
+
+      return (
+        <DataTableCell className="whitespace-pre-wrap">
+          {procurement_title && <>{procurement_title} | </>}
+          {hasPlanItem ? (
+            <Link
+              className="text-primary underline-offset-4 hover:underline"
+              to={href(ROUTES.PLAN_ITEM, { id: plan_item_id })}
+              onClick={(event) => event.stopPropagation()}>
+              {plan_item_num}
+            </Link>
+          ) : (
+            procurement_title ? null : notice || "—"
+          )}
+          {notice && (procurement_title || hasPlanItem) && ` | ${notice}`}
+        </DataTableCell>
+      );
+    },
   },
   {
     id: "type",

@@ -1,11 +1,14 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { Contract } from "@/shared/api/schema";
 
+import { href, Link } from "react-router";
+
 import { ContractRegistration } from "@/services/contracts";
 import { DataTableCell } from "@/shared/components/data-table/data-table-cell";
 import { Badge } from "@/shared/components/ui/badge";
 import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
+import { ROUTES } from "@/shared/model/routes";
 
 export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
   {
@@ -51,11 +54,29 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
     header: "Предмет закупки",
     cell: ({ row }) => (
       <DataTableCell>
-        {[
-          ...new Set(
-            row.original.items.map((item) => item.title).filter(Boolean),
-          ),
-        ].join(", ") || "—"}
+        <div className="flex flex-col gap-1">
+          <span>
+            {[
+              ...new Set(
+                row.original.items.map((item) => item.title).filter(Boolean),
+              ),
+            ].join(", ") || "—"}
+          </span>
+          {row.original.plan_item != null && (
+            <span className="text-muted-foreground text-xs">
+              Пункт плана:{" "}
+              <Link
+                className="text-primary underline-offset-4 hover:underline"
+                to={href(ROUTES.PLAN_ITEM, {
+                  id: row.original.plan_item,
+                })}
+                onClick={(event) => event.stopPropagation()}>
+                {row.original.plan_item_detail?.num ??
+                  `№${row.original.plan_item}`}
+              </Link>
+            </span>
+          )}
+        </div>
       </DataTableCell>
     ),
   },

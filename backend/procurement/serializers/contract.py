@@ -84,6 +84,7 @@ class ContractSerializer(serializers.ModelSerializer):
     supplier_detail = SupplierSerializer(source='supplier', read_only=True)
     procurement_method_detail_info = ProcurementMethodDetailSerializer(source='procurement_method_detail',
                                                                        read_only=True)
+    plan_item_detail = serializers.SerializerMethodField()
 
     # Спецификация и платежки подтягиваются автоматически через related_name
     # (у TreasuryPayment.contract related_name='treasury_payments', а не 'payments' —
@@ -105,11 +106,24 @@ class ContractSerializer(serializers.ModelSerializer):
     # Реальные (не прогнозные) план/факт по кварталам — см. Contract.get_quarterly_finance()
     quarterly_finance = serializers.SerializerMethodField()
 
+    def get_plan_item_detail(self, obj):
+        if obj.plan_item_id is None:
+            return None
+        detail = (
+            obj.plan_item.details.filter(status=PlanItemStatus.ACTIVE).first()
+            or obj.plan_item.details.order_by('-id').first()
+        )
+        return {
+            'id': obj.plan_item_id,
+            'num': obj.plan_item.num,
+            'title': detail.title if detail else None,
+        }
+
     class Meta:
         model = Contract
         fields = [
             'id', 'number', 'contract_date', 'supplier', 'supplier_detail',
-            'total_cost', 'buyer', 'parent_contract', 'plan_item', 'received_date',
+            'total_cost', 'buyer', 'parent_contract', 'plan_item', 'plan_item_detail', 'received_date',
             'is_registered_in_treasury', 'payment_terms', 'planned_delivery_date',
             'notice', 'fixed_assets_plan_item', 'procurement_method_detail',
             'procurement_method_detail_info', 'construction_type', 'created_at',

@@ -1,5 +1,7 @@
 import type { Contract, PlanItemFull } from "@/shared/api/schema";
 
+import { href, Link } from "react-router";
+
 import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { DetailField } from "@/shared/components/detail-field";
@@ -14,6 +16,7 @@ import {
 } from "@/shared/components/ui/table";
 import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
+import { ROUTES } from "@/shared/model/routes";
 
 import { EditablePaymentTermsField } from "./editable-payment-terms-field";
 import {
@@ -100,6 +103,20 @@ export const ContractDetailBody = ({
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
       {showSummary && <ContractRegistrySummary contract={contract} />}
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-3">
+        {contract.plan_item != null && (
+          <DetailField
+            label="Пункт плана закупок"
+            value={
+              <Link
+                className="text-primary underline-offset-4 hover:underline"
+                to={href(ROUTES.PLAN_ITEM, { id: contract.plan_item })}>
+                {contract.plan_item_detail?.num ?? `№${contract.plan_item}`}
+                {contract.plan_item_detail?.title &&
+                  ` — ${contract.plan_item_detail.title}`}
+              </Link>
+            }
+          />
+        )}
         <DetailField
           label="Вид процедуры закупки"
           value={contract.procurement_method_detail_info?.name}

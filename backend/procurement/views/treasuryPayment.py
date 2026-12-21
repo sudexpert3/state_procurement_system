@@ -58,7 +58,11 @@ class TreasuryPaymentFilter(django_filters.FilterSet):
 class TreasuryPaymentViewSet(viewsets.ModelViewSet):
     """Эндпоинт для регистрации фактических оплат — как по договорам, так и
     "свободных" платёжек, относящихся на статью расходов напрямую (Этап 4.1)"""
-    queryset = TreasuryPayment.objects.all().prefetch_related('departments').select_related(
+    queryset = TreasuryPayment.objects.all().prefetch_related(
+        'departments',
+        'contract__items__plan_share__department',
+        'contract__items__plan_share__budget_cost__plan_item__details',
+    ).select_related(
         'contract', 'kind', 'internal_economic_class', 'economic_class', 'functional_class', 'program_class',
     )
     serializer_class = TreasuryPaymentSerializer

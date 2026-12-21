@@ -4,7 +4,7 @@ import type { PlanItemShort } from "@/shared/api/schema";
 import { useEffect, useMemo } from "react";
 
 import { keepPreviousData } from "@tanstack/react-query";
-import { Loader2Icon, RefreshCwIcon } from "lucide-react";
+import { Loader2Icon, RefreshCwIcon, XIcon } from "lucide-react";
 import { href, useNavigate, useSearchParams } from "react-router";
 
 import { useSyncPurchaseItemsAction } from "@/services/goszakupki";
@@ -368,6 +368,34 @@ const PlansItemsPage = () => {
     setSearch(value);
   };
 
+  const handleResetFilters = () => {
+    setStoredFilters({
+      buyerFilter: "all",
+      departmentFilter: "all",
+      statusCategoryFilter: "active",
+      planSharesUnsetFilter: false,
+    });
+    setSearch("");
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      [
+        "functional_code",
+        "economic_code",
+        "internal_economic_code",
+        "buyer",
+        "buyer_unset",
+        "department",
+        "beneficiary_departments",
+        "has_contracts",
+        "search",
+        "status_category",
+        "plan_shares_unset",
+      ].forEach((key) => params.delete(key));
+      params.set("offset", "0");
+      return params;
+    });
+  };
+
   const getRow = (row: PlanItemShort) => {
     navigate(href(ROUTES.PLAN_ITEM, { id: String(row.id) }));
   };
@@ -516,6 +544,14 @@ const PlansItemsPage = () => {
                   handlePlanSharesUnsetFilterChange
                 }
               />
+              <Button
+                type="button"
+                variant="outline"
+                className="bg-white"
+                onClick={handleResetFilters}>
+                <XIcon size={16} />
+                Сбросить фильтры
+              </Button>
             </div>
           )}
           pagination={{

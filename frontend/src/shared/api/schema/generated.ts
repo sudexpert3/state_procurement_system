@@ -2090,6 +2090,11 @@ export interface components {
       readonly id: number;
       /** Версия пункта плана */
       plan_item?: number | null;
+      plan_item_detail?: {
+        id: number;
+        num: string | null;
+        title: string | null;
+      } | null;
       readonly plan_item_num: string;
       /** Статус */
       status?: components["schemas"]["StatusBd6Enum"];
@@ -4219,6 +4224,9 @@ export interface components {
       /** Договор */
       contract?: number | null;
       readonly quarter: string;
+      readonly procurement_title?: string | null;
+      readonly plan_item_id?: number | null;
+      readonly plan_item_num?: string | null;
       /**
        * Номер платежного поручения
        * @description Внутренний номер платежки из системы Клиент-ТК Минфина
