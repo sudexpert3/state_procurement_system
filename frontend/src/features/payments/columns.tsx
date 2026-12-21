@@ -65,12 +65,12 @@ export const createColumns = (
           {hasPlanItem ? (
             <Link
               className="text-primary underline-offset-4 hover:underline"
-              to={href(ROUTES.PLAN_ITEM, { id: plan_item_id })}
+              to={href(ROUTES.PLAN_ITEM, { id: String(plan_item_id) })}
               onClick={(event) => event.stopPropagation()}>
               {plan_item_num}
             </Link>
-          ) : (
-            procurement_title ? null : notice || "—"
+          ) : procurement_title ? null : (
+            notice || "—"
           )}
           {notice && (procurement_title || hasPlanItem) && ` | ${notice}`}
         </DataTableCell>

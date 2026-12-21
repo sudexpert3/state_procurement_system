@@ -1,10 +1,6 @@
 import type { ReactElement } from "react";
 
-import {
-  CircleAlert,
-  FileText,
-  type LucideIcon,
-} from "lucide-react";
+import { CircleAlert, FileText, type LucideIcon } from "lucide-react";
 
 import { Card, CardContent } from "@/shared/components/ui/card";
 import {

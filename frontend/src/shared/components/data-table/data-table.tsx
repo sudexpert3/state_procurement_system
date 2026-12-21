@@ -140,6 +140,8 @@ export const DataTable = <TData,>({
 
   const manualPagination = pagination === false ? undefined : pagination.manual;
 
+  // TanStack Table возвращает API, который React Compiler не может мемоизировать.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: props.data,
     columns: props.columns,

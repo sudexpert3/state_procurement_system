@@ -103,6 +103,8 @@ export function Component() {
           }),
       ),
   });
+  // TanStack Table возвращает API, который React Compiler не может мемоизировать.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({
     data: detail.data?.rows ?? emptyRows,
     columns,

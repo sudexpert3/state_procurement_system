@@ -68,11 +68,10 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
               <Link
                 className="text-primary underline-offset-4 hover:underline"
                 to={href(ROUTES.PLAN_ITEM, {
-                  id: row.original.plan_item,
+                  id: String(row.original.plan_item),
                 })}
                 onClick={(event) => event.stopPropagation()}>
-                {row.original.plan_item_detail?.num ??
-                  `№${row.original.plan_item}`}
+                {`№${row.original.plan_item}`}
               </Link>
             </span>
           )}

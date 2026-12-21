@@ -31,47 +31,36 @@ export const eslintBoundariesConfig = {
     ],
   },
   rules: {
-    "boundaries/element-types": [
+    "boundaries/dependencies": [
       2,
       {
         default: "allow",
         rules: [
           {
-            from: "shared",
-            disallow: ["app", "features", "services"],
+            from: { type: "shared" },
+            disallow: { to: { type: ["app", "features", "services"] } },
             message:
-              "Модуль нижележащего слоя (${file.type}) не может импортировать модуль вышележащего слоя (${dependency.type})",
+              "Модуль нижележащего слоя (${from.type}) не может импортировать модуль вышележащего слоя (${to.type})",
           },
           {
-            from: "services",
-            disallow: ["app", "features"],
+            from: { type: "services" },
+            disallow: { to: { type: ["app", "features"] } },
             message:
-              "Модуль нижележащего слоя (${file.type}) не может импортировать модуль вышележащего слоя (${dependency.type})",
+              "Модуль нижележащего слоя (${from.type}) не может импортировать модуль вышележащего слоя (${to.type})",
           },
           {
-            from: "features",
-            disallow: ["app"],
+            from: { type: "features" },
+            disallow: { to: { type: "app" } },
             message:
-              "Модуль нижележащего слоя (${file.type}) не может импортировать модуль вышележащего слоя (${dependency.type})",
-          },
-        ],
-      },
-    ],
-    "boundaries/entry-point": [
-      2,
-      {
-        default: "disallow",
-        message:
-          "Модуль (${file.type}) должен импортироваться через public API. Прямой импорт из ${dependency.source} запрещен",
-
-        rules: [
-          {
-            target: ["shared", "app"],
-            allow: "**",
+              "Модуль нижележащего слоя (${from.type}) не может импортировать модуль вышележащего слоя (${to.type})",
           },
           {
-            target: ["features", "services"],
-            allow: ["index.(ts|tsx)", "*.page.tsx"],
+            to: { type: ["features", "services"] },
+            allow: {
+              to: { internalPath: ["index.(ts|tsx)", "*.page.tsx"] },
+            },
+            message:
+              "Модуль (${to.type}) должен импортироваться через public API. Прямой импорт запрещён",
           },
         ],
       },

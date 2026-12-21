@@ -101,6 +101,8 @@ export const PaymentForm = ({
   onClose,
   onSuccess,
 }: Props) => {
+  "use no memo";
+
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
   const isEdit = item !== null;
   const isNewFixedPayment = fixedContract != null && !isEdit;
@@ -208,6 +210,8 @@ export const PaymentForm = ({
     }
   }, [contractKindId, isNewFixedPayment, open, setValue]);
 
+  // React Hook Form watch() не поддерживает безопасную мемоизацию React Compiler.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const mode = watch("mode");
   const economicClassId = watch("economic_class");
   const selectedDepartmentIds = watch("departments");

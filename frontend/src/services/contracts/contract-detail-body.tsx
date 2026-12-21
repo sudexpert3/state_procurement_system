@@ -109,10 +109,10 @@ export const ContractDetailBody = ({
             value={
               <Link
                 className="text-primary underline-offset-4 hover:underline"
-                to={href(ROUTES.PLAN_ITEM, { id: contract.plan_item })}>
-                {contract.plan_item_detail?.num ?? `№${contract.plan_item}`}
-                {contract.plan_item_detail?.title &&
-                  ` — ${contract.plan_item_detail.title}`}
+                to={href(ROUTES.PLAN_ITEM, {
+                  id: String(contract.plan_item),
+                })}>
+                {`№${contract.plan_item}`}
               </Link>
             }
           />

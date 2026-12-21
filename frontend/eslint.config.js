@@ -36,7 +36,15 @@ export default defineConfig([
       "prefer-const": "warn",
       "react-refresh/only-export-components": [
         "warn",
-        { allowConstantExport: true },
+        {
+          allowConstantExport: true,
+          allowExportNames: [
+            "protectedLoader",
+            "badgeVariants",
+            "tabsListVariants",
+            "useComboboxAnchor",
+          ],
+        },
       ],
       "@typescript-eslint/ban-ts-comment": [
         "error",
