@@ -111,14 +111,14 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
       </>
     ),
     meta: { label: "Плановая дата исполнения" },
-    size: 102,
+    size: 160,
     cell: ({ row }) => (
       <DataTableCell className="flex flex-col items-start gap-1">
         <span className="whitespace-nowrap">
           {formatDate(row.original.planned_delivery_date)}
         </span>
         {row.original.is_urgent_warning && (
-          <Badge variant="destructive" className="whitespace-normal">
+          <Badge variant="destructive" className="whitespace-nowrap">
             Осталось {row.original.days_remaining} дн.
           </Badge>
         )}
