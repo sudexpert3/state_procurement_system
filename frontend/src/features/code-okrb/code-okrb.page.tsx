@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { PlusIcon } from "lucide-react";
 
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
 import { DataTable } from "@/shared/components/data-table/data-table";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -22,6 +23,8 @@ import { CodeOkrbToolbar } from "./code-okrb-toolbar";
 import { createColumns } from "./columns";
 
 const CodeOkrbPage = () => {
+  const { data: user } = useCurrentUser();
+  const readOnly = hasScopedProcurementAccess(user);
   const {
     search,
     setSearch,
@@ -48,8 +51,11 @@ const CodeOkrbPage = () => {
   }, []);
 
   const columns = useMemo(
-    () => createColumns(handleEdit, handleDelete, deletingId),
-    [handleEdit, handleDelete, deletingId],
+    () =>
+      createColumns(handleEdit, handleDelete, deletingId).filter(
+        (column) => !readOnly || column.id !== "actions",
+      ),
+    [handleEdit, handleDelete, deletingId, readOnly],
   );
 
   return (
@@ -57,12 +63,14 @@ const CodeOkrbPage = () => {
       <CardHeader>
         <CardTitle>Коды ОКРБ</CardTitle>
         <CardDescription>Справочник кодов ОКРБ</CardDescription>
-        <CardAction>
-          <Button onClick={handleAdd}>
-            <PlusIcon size={16} />
-            Добавить
-          </Button>
-        </CardAction>
+        {!readOnly && (
+          <CardAction>
+            <Button onClick={handleAdd}>
+              <PlusIcon size={16} />
+              Добавить
+            </Button>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col">
         <DataTable

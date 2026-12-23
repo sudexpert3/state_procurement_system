@@ -7,6 +7,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { Loader2Icon, RefreshCwIcon, XIcon } from "lucide-react";
 import { href, useNavigate, useSearchParams } from "react-router";
 
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
 import { useSyncPurchaseItemsAction } from "@/services/goszakupki";
 import { rqClient } from "@/shared/api/instance";
 import { DataTable } from "@/shared/components/data-table/data-table";
@@ -99,6 +100,8 @@ const readUrlFilters = (params: URLSearchParams) => {
 };
 
 const PlansItemsPage = () => {
+  const { data: user } = useCurrentUser();
+  const canSync = !hasScopedProcurementAccess(user);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -491,21 +494,27 @@ const PlansItemsPage = () => {
           />
         </div>
         <CardAction className="flex gap-2">
-          <Button
-            variant="outline"
-            disabled={!purchaseRecord?.purchase_id || isSyncingItems}
-            onClick={() =>
-              purchaseRecord?.purchase_id &&
-              syncItems(purchaseRecord.purchase_id)
-            }>
-            {isSyncingItems ? (
-              <Loader2Icon size={16} className="animate-spin" />
-            ) : (
-              <RefreshCwIcon size={16} />
-            )}
-            Синхронизировать позиции с ЭТП
-          </Button>
-          <Button onClick={handleAddProcurement}>Добавить позицию плана</Button>
+          {canSync && (
+            <Button
+              variant="outline"
+              disabled={!purchaseRecord?.purchase_id || isSyncingItems}
+              onClick={() =>
+                purchaseRecord?.purchase_id &&
+                syncItems(purchaseRecord.purchase_id)
+              }>
+              {isSyncingItems ? (
+                <Loader2Icon size={16} className="animate-spin" />
+              ) : (
+                <RefreshCwIcon size={16} />
+              )}
+              Синхронизировать позиции с ЭТП
+            </Button>
+          )}
+          {user?.role !== "PURCHASING_SPECIALIST" && (
+            <Button onClick={handleAddProcurement}>
+              Добавить позицию плана
+            </Button>
+          )}
         </CardAction>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col px-2">

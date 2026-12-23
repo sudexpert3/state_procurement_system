@@ -259,6 +259,15 @@ export const useApproveChangeRequest = () => {
         {
           onSuccess: () => {
             invalidateChangeRequests();
+            for (const resource of [
+              "/api/plan_items/",
+              "/api/plan_items/{id}/",
+              "/api/department_article_limits/",
+            ]) {
+              void queryClient.invalidateQueries({
+                queryKey: ["get", resource],
+              });
+            }
             options?.onSuccess?.();
           },
           onError: options?.onError,

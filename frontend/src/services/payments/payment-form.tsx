@@ -5,9 +5,10 @@ import type {
   TreasuryPayment,
 } from "@/shared/api/schema";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useDebounceValue } from "@siberiacancode/reactuse";
 import { format, getQuarter } from "date-fns";
 import { Loader2Icon, XIcon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
@@ -57,6 +58,7 @@ import {
 const defaultValues: PaymentFormInput = {
   mode: "contract",
   contract: null,
+  plan_item: null,
   departments: [],
   economic_class: null,
   functional_class: null,
@@ -85,6 +87,7 @@ type Props = {
    * скрыты, платёж всегда создаётся/редактируется привязанным к этому договору.
    */
   fixedContract?: Contract;
+  directPlanPayment?: boolean;
   plan?: PlanItemFull;
   initialQuarter?: QuarterlyPaymentTarget;
   onClose: () => void;
@@ -96,6 +99,7 @@ export const PaymentForm = ({
   item,
   readOnly = false,
   fixedContract,
+  directPlanPayment = false,
   plan: currentPlan,
   initialQuarter,
   onClose,
@@ -104,6 +108,14 @@ export const PaymentForm = ({
   "use no memo";
 
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
+  const [positionSearch, setPositionSearch] = useState("");
+  const [positionPurchaseId, setPositionPurchaseId] = useState<number>();
+  const positionQuery = useDebounceValue(positionSearch.trim(), 300);
+  const [chosenPosition, setChosenPosition] = useState<{
+    id: number;
+    num?: string | null;
+    title?: string | null;
+  } | null>(null);
   const isEdit = item !== null;
   const isNewFixedPayment = fixedContract != null && !isEdit;
   const specificationOnly = isNewFixedPayment && !initialQuarter;
@@ -121,7 +133,7 @@ export const PaymentForm = ({
     "get",
     "/api/contracts/",
     { params: { query: { limit: 1000 } } },
-    { enabled: !fixedContract },
+    { enabled: !fixedContract && !directPlanPayment },
   );
   const departmentsQuery = rqClient.useQuery("get", "/api/departments/", {
     params: { query: { is_active: true } },
@@ -156,6 +168,7 @@ export const PaymentForm = ({
     ? {
         mode: item.contract ? "contract" : "free",
         contract: item.contract ?? null,
+        plan_item: item.plan_item ?? null,
         departments: item.departments ?? [],
         economic_class: item.economic_class ?? null,
         functional_class: item.functional_class ?? null,
@@ -178,7 +191,9 @@ export const PaymentForm = ({
           economic_class: initialQuarter?.codes.economic?.id ?? null,
           internal_economic_class: initialQuarter?.codes.internal?.id ?? null,
         }
-      : defaultValues;
+      : directPlanPayment
+        ? { ...defaultValues, mode: "free" }
+        : defaultValues;
 
   const {
     control,
@@ -213,6 +228,41 @@ export const PaymentForm = ({
   // React Hook Form watch() не поддерживает безопасную мемоизацию React Compiler.
   // eslint-disable-next-line react-hooks/incompatible-library
   const mode = watch("mode");
+  const selectedPositionId = watch("plan_item");
+  const canLinkPosition =
+    open && mode === "free" && !readOnly && !directPlanPayment;
+  const { data: purchases } = rqClient.useQuery(
+    "get",
+    "/api/purchases/",
+    {},
+    { enabled: canLinkPosition },
+  );
+  const { data: positions } = rqClient.useQuery(
+    "get",
+    "/api/plan_items/",
+    {
+      params: {
+        query: {
+          search: positionQuery,
+          purchase: positionPurchaseId,
+          limit: 30,
+        },
+      },
+    },
+    {
+      enabled: canLinkPosition && positionQuery.length > 1,
+    },
+  );
+  const selectedPosition =
+    chosenPosition?.id === selectedPositionId
+      ? chosenPosition
+      : selectedPositionId === item?.plan_item && selectedPositionId != null
+        ? {
+            id: selectedPositionId,
+            num: item?.plan_item_num,
+            title: item?.procurement_title,
+          }
+        : null;
   const economicClassId = watch("economic_class");
   const selectedDepartmentIds = watch("departments");
   const contractId = watch("contract");
@@ -285,6 +335,10 @@ export const PaymentForm = ({
     // в services/change-requests/types.ts.
     const body = {
       contract: values.mode === "contract" ? values.contract : null,
+      plan_item:
+        values.mode === "free"
+          ? ((directPlanPayment ? currentPlan?.id : values.plan_item) ?? null)
+          : null,
       departments: values.mode === "free" ? values.departments : [],
       economic_class:
         selectedCodes?.economic?.id ??
@@ -350,7 +404,7 @@ export const PaymentForm = ({
           id="payment-form"
           onSubmit={submit}
           className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
-          {!fixedContract && (
+          {!fixedContract && !directPlanPayment && (
             <Controller
               name="mode"
               control={control}
@@ -433,6 +487,79 @@ export const PaymentForm = ({
 
           {mode === "free" && (
             <>
+              {directPlanPayment || readOnly ? (
+                (directPlanPayment || item?.plan_item != null) && (
+                  <Field>
+                    <FieldLabel>Позиция плана</FieldLabel>
+                    <p className="text-sm">
+                      {currentPlan?.title ??
+                        item?.procurement_title ??
+                        item?.plan_item_num}
+                    </p>
+                  </Field>
+                )
+              ) : (
+                <Field>
+                  <FieldLabel htmlFor="payment-position-year">
+                    Год плана
+                  </FieldLabel>
+                  <select
+                    id="payment-position-year"
+                    className="border-input h-9 rounded-md border bg-transparent px-3 text-sm"
+                    value={positionPurchaseId ?? ""}
+                    onChange={(event) =>
+                      setPositionPurchaseId(
+                        event.target.value
+                          ? Number(event.target.value)
+                          : undefined,
+                      )
+                    }>
+                    <option value="">Последний план</option>
+                    {purchases?.map((purchase) => (
+                      <option key={purchase.id} value={purchase.id}>
+                        {purchase.year}
+                      </option>
+                    ))}
+                  </select>
+                  <FieldLabel>Позиция плана</FieldLabel>
+                  <Combobox
+                    items={positions?.results ?? []}
+                    value={selectedPosition}
+                    isItemEqualToValue={(option, value) =>
+                      option?.id === value?.id
+                    }
+                    itemToStringLabel={(row) =>
+                      [row?.num, row?.title].filter(Boolean).join(" · ")
+                    }
+                    itemToStringValue={(row) => (row ? String(row.id) : "")}
+                    filter={null}
+                    onInputValueChange={(value, details) => {
+                      if (details?.reason === "input-change" || !value)
+                        setPositionSearch(value);
+                    }}
+                    onValueChange={(row) => {
+                      setValue("plan_item", row?.id ?? null);
+                      setChosenPosition(row);
+                    }}>
+                    <ComboboxInput
+                      placeholder="Номер или наименование позиции"
+                      showClear
+                    />
+                    <ComboboxContent portalContainer={portalContainerRef}>
+                      <ComboboxEmpty>
+                        Введите номер или наименование позиции
+                      </ComboboxEmpty>
+                      <ComboboxList>
+                        {(row) => (
+                          <ComboboxItem key={row.id} value={row}>
+                            {[row.num, row.title].filter(Boolean).join(" · ")}
+                          </ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxContent>
+                  </Combobox>
+                </Field>
+              )}
               <Field>
                 <FieldLabel>Подразделения</FieldLabel>
                 <div className="flex flex-wrap gap-2">

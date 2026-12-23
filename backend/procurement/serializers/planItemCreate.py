@@ -2,8 +2,9 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
-from core.choices import PlanItemStatus
-from procurement.models import BudgetCosts, PlanItem, PlanItemDetail, PlanShare
+from core.choices import ChangeRequestKind, PlanItemStatus
+from procurement.access import restricted_profile
+from procurement.models import BudgetCosts, ChangeRequest, PlanItem, PlanItemDetail, PlanShare
 
 
 class PlanItemNewShareSerializer(serializers.ModelSerializer):
@@ -75,8 +76,21 @@ class PlanItemCreateSerializer(serializers.ModelSerializer):
         fields = ('plan_purchase', 'num', 'is_public', 'detail', 'financing')
 
     def create(self, validated_data):
+        request = self.context.get('request')
+        profile = restricted_profile(request.user) if request else None
         detail_data = validated_data.pop('detail')
         financing = validated_data.pop('financing', [])
+        if profile is not None and (
+            not financing or any(
+                not line.get('shares') or any(
+                    share['department'].pk != profile.department_id for share in line['shares']
+                )
+                for line in financing
+            )
+        ):
+            raise serializers.ValidationError({
+                'financing': 'В каждой строке укажите своё подразделение как держателя.',
+            })
         departments = detail_data.pop('beneficiary_departments', [])
         detail_data['procedure_months'] = sorted(set(detail_data.get('procedure_months', [])))
         product = detail_data.get('okrb_product')
@@ -85,18 +99,25 @@ class PlanItemCreateSerializer(serializers.ModelSerializer):
 
         try:
             with transaction.atomic():
-                item = PlanItem.objects.create(**validated_data)
+                item = PlanItem.objects.create(is_active=profile is None, **validated_data)
+                approval = None
+                if profile is not None:
+                    approval = ChangeRequest.objects.create(
+                        kind=ChangeRequestKind.PLAN_ITEM_CREATION, plan_item=item,
+                        department_id=profile.department_id, applicant=request.user,
+                    )
+                row_status = PlanItemStatus.DRAFT if approval else PlanItemStatus.ACTIVE
                 detail = PlanItemDetail.objects.create(
                     plan_item=item,
                     num=item.num or '',
-                    status=PlanItemStatus.ACTIVE,
+                    status=row_status, change_request=approval,
                     okrb=product.code if product else '',
                     okrb_title=product.title if product else '',
                     val_type=unit.code if unit else '',
                     **detail_data,
                 )
                 detail.beneficiary_departments.set(departments)
-                self._create_financing(item, financing)
+                self._create_financing(item, financing, row_status, approval)
         except IntegrityError:
             if validated_data['num'] and PlanItem.objects.filter(
                 num=validated_data['num'],
@@ -109,7 +130,7 @@ class PlanItemCreateSerializer(serializers.ModelSerializer):
 
         return item
 
-    def _create_financing(self, item, financing):
+    def _create_financing(self, item, financing, row_status, approval):
         for line_number, line in enumerate(financing, start=1):
             shares = line.pop('shares', [])
             if item.plan_purchase.year:
@@ -119,11 +140,14 @@ class PlanItemCreateSerializer(serializers.ModelSerializer):
                 if classifier:
                     line[f'{field}_code'] = classifier.code_api
             budget = BudgetCosts.objects.create(
-                plan_item=item, status=PlanItemStatus.ACTIVE, purchases_items_id=0, **line,
+                plan_item=item, status=row_status, change_request=approval,
+                purchases_items_id=0, **line,
             )
             for share_number, share in enumerate(shares, start=1):
                 try:
-                    PlanShare.objects.create(budget_cost=budget, **share)
+                    PlanShare.objects.create(
+                        budget_cost=budget, status=row_status, change_request=approval, **share,
+                    )
                 except DjangoValidationError as error:
                     raise serializers.ValidationError({
                         'financing': [

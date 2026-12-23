@@ -1,5 +1,5 @@
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import AllowAny
+
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -18,7 +18,6 @@ class GeneralMoneyReportAPIView(APIView):
     подразделениям (для разбивки по держателям лимита — /api/reports/budget_execution/,
     Этап 4.4). `year` по умолчанию — текущий календарный год.
     """
-    permission_classes = [AllowAny]
 
     def get(self, request):
         year_param = request.query_params.get('year')

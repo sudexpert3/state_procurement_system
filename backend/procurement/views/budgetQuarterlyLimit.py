@@ -1,7 +1,5 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
-from rest_framework.permissions import AllowAny
-
 from procurement.models import BudgetQuarterlyLimit
 from procurement.serializers import BudgetQuarterlyLimitSerializer
 
@@ -17,6 +15,5 @@ class BudgetQuarterlyLimitViewSet(viewsets.ModelViewSet):
         'plan_share', 'plan_share__department',
     )
     serializer_class = BudgetQuarterlyLimitSerializer
-    permission_classes = [AllowAny]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['status', 'budget_cost', 'budget_cost__year', 'plan_share', 'quarter', 'change_request']

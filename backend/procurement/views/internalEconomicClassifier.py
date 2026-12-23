@@ -1,5 +1,5 @@
 from rest_framework import viewsets, filters
-from rest_framework.permissions import AllowAny
+
 from django_filters.rest_framework import DjangoFilterBackend
 
 from procurement.models import BudgetCosts, InternalEconomicClassifier
@@ -9,7 +9,6 @@ from procurement.serializers import InternalEconomicClassifierSerializer, Intern
 class InternalEconomicClassifierViewSet(viewsets.ModelViewSet):
     queryset = InternalEconomicClassifier.objects.all().select_related('parent')
     serializer_class = InternalEconomicClassifierSerializer
-    permission_classes = [AllowAny]
     pagination_class = None
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     search_fields = ['code', 'name']

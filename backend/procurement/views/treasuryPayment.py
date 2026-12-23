@@ -1,7 +1,8 @@
 import django_filters
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
-from rest_framework.permissions import AllowAny
+
+from procurement.access import ScopedProcurementQueryset
 from ..models import TreasuryPayment
 from ..serializers import TreasuryPaymentSerializer
 from ..services.payment_matching import build_article_payment_filter
@@ -35,7 +36,7 @@ class TreasuryPaymentFilter(django_filters.FilterSet):
         # internal_economic_class — оставлен автогенерируемым: он заполнен на самом платеже
         # и у договорных, и у свободных платёжек, точное совпадение по id корректно без моста.
         fields = [
-            'contract', 'payment_year', 'quarter', 'kind', 'departments',
+            'contract', 'plan_item', 'payment_year', 'quarter', 'kind', 'departments',
             'economic_class', 'functional_class', 'internal_economic_class',
             'payment_date_after', 'payment_date_before',
         ]
@@ -55,7 +56,7 @@ class TreasuryPaymentFilter(django_filters.FilterSet):
         return queryset
 
 
-class TreasuryPaymentViewSet(viewsets.ModelViewSet):
+class TreasuryPaymentViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
     """Эндпоинт для регистрации фактических оплат — как по договорам, так и
     "свободных" платёжек, относящихся на статью расходов напрямую (Этап 4.1)"""
     queryset = TreasuryPayment.objects.all().prefetch_related(
@@ -63,10 +64,10 @@ class TreasuryPaymentViewSet(viewsets.ModelViewSet):
         'contract__items__plan_share__department',
         'contract__items__plan_share__budget_cost__plan_item__details',
     ).select_related(
-        'contract', 'kind', 'internal_economic_class', 'economic_class', 'functional_class', 'program_class',
+        'contract', 'contract__plan_item', 'plan_item', 'kind', 'internal_economic_class',
+        'economic_class', 'functional_class', 'program_class',
     )
     serializer_class = TreasuryPaymentSerializer
-    permission_classes = [AllowAny]  # Временный режим отладки системы
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_class = TreasuryPaymentFilter
     # Запрос фронтенда (2026-11-18): поиск по примечанию — по аналогии с /api/contracts/.

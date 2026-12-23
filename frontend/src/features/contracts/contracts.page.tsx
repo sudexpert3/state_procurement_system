@@ -244,13 +244,10 @@ const ContractsPage = () => {
   const [selected, setSelected] = useState<Contract | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
-  // Редактирование/создание записи договора — доступно только этим двум
-  // ролям (capability edit_contracts на бэке, см. core/choices.py и
-  // CurrentStatus.md). Тот же принцип проверки, что и в info-tab.tsx/
-  // contract-detail-body.tsx.
   const { data: currentUser } = useCurrentUser();
   const canEdit =
     currentUser?.role === "ADMIN_MAIN" || currentUser?.role === "FINANCIER";
+  const canCreate = canEdit || currentUser?.role === "DEPARTMENT_FINANCIER";
 
   const { data, isLoading } = rqClient.useQuery(
     "get",
@@ -325,7 +322,7 @@ const ContractsPage = () => {
         <CardDescription>
           Казначейский контроль исполнения договоров ГКСЭ
         </CardDescription>
-        {canEdit && (
+        {canCreate && (
           <CardAction>
             <Button onClick={() => setCreateOpen(true)}>
               <PlusIcon size={16} />

@@ -1,9 +1,11 @@
 import { useState } from "react";
 
+import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
 import { useCurrentUser } from "@/services/auth";
 import {
+  CHANGE_REQUEST_KIND_LABELS,
   ChangeRequestActions,
   useCreateChangeRequest,
   usePlanItemChangeRequestsQuery,
@@ -14,6 +16,7 @@ import { SectionCard } from "@/shared/components/section-card";
 import { Button } from "@/shared/components/ui/button";
 import { Skeleton } from "@/shared/components/ui/skeleton";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
+import { ROUTES } from "@/shared/model/routes";
 
 import { PlanDataEditor } from "./draft-editor";
 import { ReasonDialog } from "./reason-dialog";
@@ -23,15 +26,19 @@ type DialogState = "PLAN_ITEM_CHANGE" | "PLAN_ITEM_EXCLUSION" | null;
 export const ChangeRequestTab = ({
   planItemId,
   isPublic,
+  isPendingCreation,
 }: {
   planItemId: number;
   isPublic: boolean;
+  isPendingCreation: boolean;
 }) => {
   const [dialog, setDialog] = useState<DialogState>(null);
+  const navigate = useNavigate();
 
   const { data, isLoading } = usePlanItemChangeRequestsQuery(planItemId);
   const { create, isPending: isCreating } = useCreateChangeRequest();
   const { data: user } = useCurrentUser();
+  const isDepartmentFinancier = user?.role === "DEPARTMENT_FINANCIER";
   const canSend =
     user?.role === "ADMIN_MAIN" || user?.role === "MAIN_PURCHASER";
   const send = rqClient.useMutation(
@@ -66,33 +73,46 @@ export const ChangeRequestTab = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {!openRequest && (
+      {!openRequest && !isPendingCreation && (
         <div className="flex gap-2">
           <Button onClick={() => setDialog("PLAN_ITEM_CHANGE")}>
             Изменить позицию
           </Button>
-          <Button
-            variant="destructive"
-            onClick={() => setDialog("PLAN_ITEM_EXCLUSION")}>
-            Исключить позицию
-          </Button>
+          {!isDepartmentFinancier && (
+            <Button
+              variant="destructive"
+              onClick={() => setDialog("PLAN_ITEM_EXCLUSION")}>
+              Исключить позицию
+            </Button>
+          )}
         </div>
       )}
 
       {openRequest && (
         <SectionCard
-          title={`Заявка №${openRequest.id} на ${
-            openRequest.kind === "PLAN_ITEM_CHANGE" ? "изменение" : "исключение"
-          }`}>
+          title={`Заявка №${openRequest.id} — ${CHANGE_REQUEST_KIND_LABELS[openRequest.kind]}`}>
           <div className="flex flex-col gap-4 px-2 py-4">
-            {openRequest.kind === "PLAN_ITEM_CHANGE" &&
-              openRequest.status === "DRAFT" && (
-                <PlanDataEditor
-                  changeRequestId={openRequest.id}
-                  showDistribution={!isPublic}
-                />
-              )}
-            <ChangeRequestActions item={openRequest} />
+            {(openRequest.kind === "PLAN_ITEM_CHANGE" ||
+              openRequest.kind === "PLAN_ITEM_CREATION") && (
+              <PlanDataEditor
+                changeRequestId={openRequest.id}
+                showDistribution={!isPublic || openRequest.department != null}
+                review={openRequest.status === "ON_REVIEW"}
+                departmentId={
+                  isDepartmentFinancier
+                    ? (user.department ?? undefined)
+                    : undefined
+                }
+              />
+            )}
+            <ChangeRequestActions
+              item={openRequest}
+              onDeleted={
+                isPendingCreation
+                  ? () => navigate(ROUTES.CHANGE_REQUESTS)
+                  : undefined
+              }
+            />
           </div>
         </SectionCard>
       )}
@@ -105,10 +125,7 @@ export const ChangeRequestTab = ({
                 key={item.id}
                 className="flex items-center justify-between gap-2">
                 <span>
-                  №{item.id} —{" "}
-                  {item.kind === "PLAN_ITEM_CHANGE"
-                    ? "изменение"
-                    : "исключение"}
+                  №{item.id} — {CHANGE_REQUEST_KIND_LABELS[item.kind]}
                 </span>
                 {item.portal_status === "DRAFT_APPROVED" && canSend ? (
                   <Button

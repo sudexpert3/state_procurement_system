@@ -29,6 +29,10 @@ class UserProfile(models.Model):
         'procurement.Buyer', on_delete=models.SET_NULL, null=True, blank=True,
         related_name='user_account', verbose_name="Связанный закупщик",
     )
+    department = models.ForeignKey(
+        'procurement.Department', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='financier_profiles', verbose_name="Подразделение финансиста",
+    )
 
     class Meta:
         verbose_name = "Профиль пользователя"

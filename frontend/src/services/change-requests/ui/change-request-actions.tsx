@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { useCurrentUser } from "@/services/auth";
 import { useDeletePlanItems, usePushPlanItems } from "@/services/goszakupki";
 import {
   AlertDialog,
@@ -58,8 +59,15 @@ export const ChangeRequestActions = ({
   onDeleted,
 }: Props) => {
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const { data: user } = useCurrentUser();
+  const canReview = user?.role === "ADMIN_MAIN" || user?.role === "FINANCIER";
+  const canSend =
+    user?.role === "ADMIN_MAIN" || user?.role === "MAIN_PURCHASER";
+  const canViewForecast = user?.role !== "DEPARTMENT_FINANCIER";
 
-  const forecastQuery = useChangeRequestForecastQuery(item.id);
+  const forecastQuery = useChangeRequestForecastQuery(
+    canViewForecast ? item.id : null,
+  );
   const { submit, isPending: isSubmitting } = useSubmitChangeRequest();
   const { approve, isPending: isApproving } = useApproveChangeRequest();
   const { reject, isPending: isRejecting } = useRejectChangeRequest();
@@ -133,9 +141,12 @@ export const ChangeRequestActions = ({
   };
 
   const canSendToGoszakupki =
+    canSend &&
     item.status === "APPROVED" &&
     item.plan_item != null &&
-    (item.kind === "PLAN_ITEM_CHANGE" || item.kind === "PLAN_ITEM_EXCLUSION");
+    (item.kind === "PLAN_ITEM_EXCLUSION" ||
+      (item.kind === "PLAN_ITEM_CHANGE" &&
+        item.portal_status === "DRAFT_APPROVED"));
 
   return (
     <div className="flex flex-col gap-4">
@@ -161,18 +172,20 @@ export const ChangeRequestActions = ({
         </div>
       )}
 
-      <div>
-        <p className="mb-2 text-sm font-medium">Прогноз последствий</p>
-        {forecastQuery.isLoading && <Skeleton className="h-24 w-full" />}
-        {forecastQuery.isError && (
-          <p className="text-destructive text-sm">
-            Не удалось загрузить прогноз
-          </p>
-        )}
-        {forecastQuery.data && (
-          <ForecastView kind={item.kind} data={forecastQuery.data} />
-        )}
-      </div>
+      {canViewForecast && (
+        <div>
+          <p className="mb-2 text-sm font-medium">Прогноз последствий</p>
+          {forecastQuery.isLoading && <Skeleton className="h-24 w-full" />}
+          {forecastQuery.isError && (
+            <p className="text-destructive text-sm">
+              Не удалось загрузить прогноз
+            </p>
+          )}
+          {forecastQuery.data && (
+            <ForecastView kind={item.kind} data={forecastQuery.data} />
+          )}
+        </div>
+      )}
 
       <div className="flex justify-end gap-2">
         {item.status === "DRAFT" && (
@@ -209,7 +222,7 @@ export const ChangeRequestActions = ({
             Отправить на проверку
           </Button>
         )}
-        {item.status === "ON_REVIEW" && (
+        {canReview && item.status === "ON_REVIEW" && (
           <>
             <Button
               variant="destructive"

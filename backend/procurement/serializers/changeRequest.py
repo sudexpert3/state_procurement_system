@@ -15,9 +15,11 @@ class ChangeRequestSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'plan_item', 'plan_item_num', 'kind', 'kind_display', 'status', 'status_display',
             'reason', 'rejection_reason', 'submitted_at', 'reviewed_at', 'created_at', 'changed_at',
-            'portal_status',
+            'portal_status', 'department',
         ]
-        read_only_fields = ['status', 'rejection_reason', 'submitted_at', 'reviewed_at']
+        read_only_fields = [
+            'plan_item', 'kind', 'status', 'rejection_reason', 'submitted_at', 'reviewed_at', 'department',
+        ]
 
 
 class ChangeRequestCreateSerializer(serializers.Serializer):

@@ -6,6 +6,7 @@ import type {
 
 import { useMemo, useState } from "react";
 
+import { useCurrentUser } from "@/services/auth";
 import { useChangeRequestsQuery } from "@/services/change-requests";
 import { DataTable } from "@/shared/components/data-table/data-table";
 import { useServerPagination } from "@/shared/components/data-table/hooks/use-server-pagination";
@@ -25,6 +26,7 @@ import { createColumns } from "./columns";
 import { RedistributionForm } from "./redistribution-form";
 
 const ChangeRequestsPage = () => {
+  const { data: user } = useCurrentUser();
   const { limit, offset, pagination, onPaginationChange } =
     useServerPagination();
   const [statusFilter, setStatusFilter] = useState<ChangeRequestStatus | "all">(
@@ -62,11 +64,13 @@ const ChangeRequestsPage = () => {
           Движок одобрения изменений: позиции плана, лимиты, калибровка по
           подразделениям
         </CardDescription>
-        <CardAction>
-          <Button onClick={() => setRedistributionOpen(true)}>
-            Перераспределить лимит
-          </Button>
-        </CardAction>
+        {user?.role !== "DEPARTMENT_FINANCIER" && (
+          <CardAction>
+            <Button onClick={() => setRedistributionOpen(true)}>
+              Перераспределить лимит
+            </Button>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col">
         <DataTable

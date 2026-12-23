@@ -42,6 +42,7 @@ class DepartmentArticleLimitSerializer(serializers.ModelSerializer):
     # create/update-ответ) — считаем напрямую, по одной записи это не накладно.
     plan_amount = serializers.SerializerMethodField()
     paid_amount = serializers.SerializerMethodField()
+    remaining_amount = serializers.SerializerMethodField()
 
     class Meta:
         model = DepartmentArticleLimit
@@ -52,7 +53,7 @@ class DepartmentArticleLimitSerializer(serializers.ModelSerializer):
             'internal_economic_class', 'internal_economic_class_code', 'internal_economic_class_name',
             'department', 'department_name',
             'year', 'amount', 'note', 'effective_date', 'deactivated_at',
-            'plan_amount', 'paid_amount',
+            'plan_amount', 'paid_amount', 'remaining_amount',
             'created_at', 'changed_at',
         ]
         read_only_fields = ['status', 'created_at', 'changed_at']
@@ -97,6 +98,9 @@ class DepartmentArticleLimitSerializer(serializers.ModelSerializer):
         if paid_map is not None:
             return paid_map.get(key, 0)
         return dl_service.compute_paid_actual_by_department(*key)
+
+    def get_remaining_amount(self, obj) -> str:
+        return f'{obj.amount - self.get_plan_amount(obj):.2f}'
 
     def validate(self, attrs):
         instance = self.instance

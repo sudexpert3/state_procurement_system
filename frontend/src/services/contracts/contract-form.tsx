@@ -9,6 +9,7 @@ import { Loader2Icon } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
+import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
 import { DatePickerField } from "@/shared/components/form/date-picker-field";
@@ -113,6 +114,7 @@ export const ContractForm = ({
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
   const isEdit = item !== null;
   const [isLinking, setIsLinking] = useState(false);
+  const { data: user } = useCurrentUser();
   const [targetContract, setTargetContract] = useState<Contract | null>(null);
   const [contractSearch, setContractSearch] = useState("");
   const search = useDebounceValue(contractSearch.trim(), 300);
@@ -131,7 +133,16 @@ export const ContractForm = ({
     initialPlan?.plan_purchase ??
     purchases?.find((plan) => plan.year === currentYear)?.id;
   const plansQuery = rqClient.useQuery("get", "/api/plan_items/", {
-    params: { query: { limit: 10000, purchase } },
+    params: {
+      query: {
+        limit: 10000,
+        purchase,
+        department:
+          user?.role === "DEPARTMENT_FINANCIER"
+            ? (user.department ?? undefined)
+            : undefined,
+      },
+    },
     enabled: purchase !== undefined,
   });
   const planOptions = new Map(
@@ -375,7 +386,7 @@ export const ContractForm = ({
 
   return (
     <div ref={portalContainerRef} className="contents">
-      {!isEdit && (
+      {!isEdit && user?.role !== "DEPARTMENT_FINANCIER" && (
         <div className="flex flex-wrap gap-2 px-4 pb-2">
           <Button
             type="button"

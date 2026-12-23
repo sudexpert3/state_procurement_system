@@ -1,4 +1,4 @@
-from rest_framework.permissions import AllowAny
+
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,7 +16,6 @@ class BudgetExecutionReportAPIView(APIView):
     (держатель лимита × статья ЭКР), группировку по иерархии подразделений и уровням
     классификатора строит фронтенд.
     """
-    permission_classes = [AllowAny]
 
     def get(self, request):
         year = request.query_params.get('year')

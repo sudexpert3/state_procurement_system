@@ -4,11 +4,12 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import viewsets, filters
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny
+
+from procurement.access import ScopedProcurementQueryset
 from rest_framework.response import Response
 
-from core.choices import PlanItemStatus
-from procurement.models import Purchases, PlanItem, PlanItemDetail, BudgetCosts, Contract, ContractItem
+from core.choices import ChangeRequestKind, ChangeRequestStatus, PlanItemStatus
+from procurement.models import ChangeRequest, Purchases, PlanItem, PlanItemDetail, BudgetCosts, Contract, ContractItem
 from procurement.serializers import PlanItemSerializer, PlanItemShortSerializer, PlanItemFullSerializer
 from procurement.serializers.planItemCreate import PlanItemCreateSerializer
 from procurement.serializers.plan_item_change import PlanItemChangeSerializer
@@ -69,12 +70,11 @@ def _with_archived_financing(queryset, archived_budgets):
         description='Идентификаторы подразделений-бенефициаров через запятую.',
     ),
 ]))
-class PlanItemViewSet(viewsets.ModelViewSet):
+class PlanItemViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
     """
     Эндпоинт управления неизменяемыми мастер-записями позиций годового плана ГПЗ.
     Обеспечивает сквозной оперативный контроль лимитов и кассового исполнения обязательств.
     """
-    permission_classes = [AllowAny]  # Временный режим отладки системы
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     search_fields = ['num', 'details__title', 'details__okrb']
     # filterset_fields = ['is_public', 'plan_purchase', 'plan_purchase__year']
@@ -138,6 +138,11 @@ class PlanItemViewSet(viewsets.ModelViewSet):
             return with_default_budget_prefetch(queryset).all()
 
         if self.action == 'list':
+            pending_positions = ChangeRequest.objects.filter(
+                kind=ChangeRequestKind.PLAN_ITEM_CREATION,
+                plan_item__isnull=False,
+            ).exclude(status=ChangeRequestStatus.APPROVED).values('plan_item_id')
+            queryset = queryset.exclude(is_active=False, pk__in=pending_positions)
             params = self.request.query_params
             has_contracts = params.get('has_contracts')
             if has_contracts in ('true', 'false'):
@@ -364,7 +369,7 @@ class PlanItemViewSet(viewsets.ModelViewSet):
     @extend_schema(request=PlanItemCreateSerializer, responses={201: PlanItemSerializer})
     @action(detail=False, methods=['post'], url_path='create-with-financing')
     def create_with_financing(self, request):
-        serializer = PlanItemCreateSerializer(data=request.data)
+        serializer = PlanItemCreateSerializer(data=request.data, context=self.get_serializer_context())
         serializer.is_valid(raise_exception=True)
         item = serializer.save()
         return Response(PlanItemSerializer(item).data, status=201)

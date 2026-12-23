@@ -428,17 +428,32 @@ const PlanShareRow = ({
 };
 
 type Props =
-  | { changeRequestId: number; planItemId?: never; showDistribution?: boolean }
-  | { planItemId: number; changeRequestId?: never; showDistribution?: never };
+  | {
+      changeRequestId: number;
+      planItemId?: never;
+      showDistribution?: boolean;
+      review?: boolean;
+      departmentId?: number;
+    }
+  | {
+      planItemId: number;
+      changeRequestId?: never;
+      showDistribution?: never;
+      review?: never;
+      departmentId?: never;
+    };
 
 export const PlanDataEditor = ({
   changeRequestId,
   planItemId,
   showDistribution,
+  review,
+  departmentId,
 }: Props) => {
   const isDraft = changeRequestId !== undefined;
+  const draftStatus = review ? "DRAFT_ON_REVIEW" : "DRAFT";
   const query = isDraft
-    ? { change_request: changeRequestId, status: "DRAFT" as const }
+    ? ({ change_request: changeRequestId, status: draftStatus } as const)
     : { plan_item: planItemId, status: "ACTIVE" as const };
   const detailQuery = rqClient.useQuery("get", "/api/plan_items_details/", {
     params: { query },
@@ -458,7 +473,13 @@ export const PlanDataEditor = ({
     "get",
     "/api/plan_shares/",
     {
-      params: { query: { change_request: changeRequestId, status: "DRAFT" } },
+      params: {
+        query: {
+          change_request: changeRequestId,
+          status: draftStatus,
+          limit: 1000,
+        },
+      },
     },
     { enabled: !!showDistribution },
   );
@@ -490,6 +511,11 @@ export const PlanDataEditor = ({
   );
 
   const detail = detailQuery.data?.results[0];
+  const shares = planSharesQuery.data?.results ?? [];
+  const canEditDetails =
+    departmentId == null ||
+    (shares.length > 0 &&
+      shares.every((share) => share.department === departmentId));
 
   if (
     detailQuery.isLoading ||
@@ -510,42 +536,60 @@ export const PlanDataEditor = ({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <fieldset disabled={review} className="flex min-w-0 flex-col gap-4">
       <SectionCard title="Предмет закупки">
-        <DetailForm
-          detailId={detail.id}
-          isDraft={isDraft}
-          defaultValues={{
-            title: detail.title ?? "",
-            okrb: detail.okrb ?? "",
-            val_type: detail.val_type ?? "",
-            type: detail.type ?? "product",
-            unp_budget: detail.unp_budget ?? "",
-            procedure_months: Array.isArray(detail.procedure_months)
-              ? detail.procedure_months
-                  .map(Number)
-                  .filter(
-                    (month) =>
-                      Number.isInteger(month) && month >= 1 && month <= 12,
-                  )
-              : [],
-            is_by_organizator: detail.is_by_organizator ?? false,
-            val_amount: Number(detail.val_amount ?? 0),
-            fund_cost: Number(detail.fund_cost ?? 0),
-            inner_cost: Number(detail.inner_cost ?? 0),
-          }}
-        />
+        <fieldset disabled={!canEditDetails}>
+          <DetailForm
+            detailId={detail.id}
+            isDraft={isDraft}
+            defaultValues={{
+              title: detail.title ?? "",
+              okrb: detail.okrb ?? "",
+              val_type: detail.val_type ?? "",
+              type: detail.type ?? "product",
+              unp_budget: detail.unp_budget ?? "",
+              procedure_months: Array.isArray(detail.procedure_months)
+                ? detail.procedure_months
+                    .map(Number)
+                    .filter(
+                      (month) =>
+                        Number.isInteger(month) && month >= 1 && month <= 12,
+                    )
+                : [],
+              is_by_organizator: detail.is_by_organizator ?? false,
+              val_amount: Number(detail.val_amount ?? 0),
+              fund_cost: Number(detail.fund_cost ?? 0),
+              inner_cost: Number(detail.inner_cost ?? 0),
+            }}
+          />
+        </fieldset>
       </SectionCard>
 
       <SectionCard title="Финансирование по годам">
         <div className="flex flex-col gap-3 px-2 py-4">
           {budgetCostsQuery.data?.results.length ? (
             budgetCostsQuery.data.results.map((row) => (
-              <BudgetCostRow
-                key={`${row.id}:${row.year}:${row.cost}:${row.functional_class}:${row.economic_class}:${row.program_class}`}
-                row={row}
-                codes={codes}
-              />
+              <fieldset
+                key={row.id}
+                disabled={
+                  departmentId != null &&
+                  (!shares.some(
+                    (share) =>
+                      share.budget_cost === row.id &&
+                      share.department === departmentId,
+                  ) ||
+                    shares.some(
+                      (share) =>
+                        share.budget_cost === row.id &&
+                        share.department !== departmentId,
+                    ))
+                }>
+                <BudgetCostRow
+                  key={`${row.id}:${row.year}:${row.cost}:${row.functional_class}:${row.economic_class}:${row.program_class}`}
+                  row={row}
+                  codes={codes}
+                />
+              </fieldset>
             ))
           ) : (
             <p className="text-muted-foreground text-sm">Нет данных</p>
@@ -556,18 +600,23 @@ export const PlanDataEditor = ({
       {showDistribution && (
         <SectionCard title="Распределение по подразделениям (черновик)">
           <div className="flex flex-col gap-3 px-2 py-4">
-            {planSharesQuery.data?.results.length ? (
-              planSharesQuery.data.results.map((row) => (
-                <PlanShareRow
-                  key={`${row.id}:${row.shared_cost}`}
-                  id={row.id}
-                  departmentName={
-                    departmentNameById.get(row.department) ??
-                    `#${row.department}`
-                  }
-                  sharedCost={row.shared_cost ?? "0"}
-                />
-              ))
+            {shares.length ? (
+              shares
+                .filter(
+                  (row) =>
+                    departmentId == null || row.department === departmentId,
+                )
+                .map((row) => (
+                  <PlanShareRow
+                    key={`${row.id}:${row.shared_cost}`}
+                    id={row.id}
+                    departmentName={
+                      departmentNameById.get(row.department) ??
+                      `#${row.department}`
+                    }
+                    sharedCost={row.shared_cost ?? "0"}
+                  />
+                ))
             ) : (
               <p className="text-muted-foreground text-sm">
                 Лимит ещё не распределён по подразделениям
@@ -576,6 +625,6 @@ export const PlanDataEditor = ({
           </div>
         </SectionCard>
       )}
-    </div>
+    </fieldset>
   );
 };

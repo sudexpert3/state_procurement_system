@@ -1,18 +1,18 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, filters
-from rest_framework.permissions import AllowAny
+
+from procurement.access import DepartmentDraftUpdate, ScopedProcurementQueryset
 
 from procurement.models import PlanItemDetail
 from procurement.serializers import PlanItemDetailSerializer
 
 
-class PlanItemDetailViewSet(viewsets.ModelViewSet):
+class PlanItemDetailViewSet(DepartmentDraftUpdate, ScopedProcurementQueryset, viewsets.ModelViewSet):
     """
     Эндпоинт управления неизменяемыми мастер-записями позиций годового плана ГПЗ.
     Обеспечивает сквозной оперативный контроль лимитов и кассового исполнения обязательств.
     """
     serializer_class = PlanItemDetailSerializer
-    permission_classes = [AllowAny]  # Временный режим отладки системы
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['status', 'change_request', 'plan_item']
 

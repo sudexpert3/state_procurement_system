@@ -2,6 +2,9 @@ from decimal import Decimal
 
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
+
+from procurement.access import department_positions, department_shares, related_contracts, restricted_profile
 from core.choices import PlanItemStatus
 from ..models import Contract, ContractItem, PlanItem
 from procurement.serializers.procurementMethodDetail import ProcurementMethodDetailSerializer
@@ -242,6 +245,20 @@ class ContractSerializer(serializers.ModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
+        request = self.context.get('request')
+        profile = restricted_profile(request.user) if request else None
+        if profile is not None:
+            positions = department_positions(profile.department_id)
+            plan = validated_data.get('plan_item')
+            shares = [line['plan_share'].pk for line in validated_data.get('specification', [])]
+            parent = validated_data.get('parent_contract')
+            allowed_shares = department_shares(profile.department_id).filter(pk__in=shares)
+            if (
+                not plan or not positions.filter(pk=plan.pk).exists()
+                or set(shares) != set(allowed_shares.values_list('pk', flat=True))
+                or (parent and not related_contracts(positions.values('pk')).filter(pk=parent.pk).exists())
+            ):
+                raise PermissionDenied('Создать договор можно по действующей позиции и долям своего подразделения.')
         if 'attachment_plan_item' in validated_data:
             raise serializers.ValidationError({
                 'specification': 'Для привязки выберите существующий договор.',

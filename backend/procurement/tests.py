@@ -36,6 +36,11 @@ from procurement.services import department_limits as department_limits_service
 from procurement.services.general_money_report import compute_general_money_report
 
 
+def login_as_procurement_admin(client):
+    user = get_user_model().objects.create_user(username='procurement-admin', is_superuser=True)
+    client.force_login(user)
+
+
 class ChangeRequestEngineTestCase(TestCase):
     """Общий движок одобрения изменений (Этап 2) — изменение и исключение позиции плана."""
 
@@ -181,6 +186,7 @@ class ChangeRequestDestroyApiTestCase(TestCase):
     def setUp(self):
         from rest_framework.test import APIClient
         self.client = APIClient()
+        login_as_procurement_admin(self.client)
         self.purchases = Purchases.objects.create(year=2026)
         self.plan_item = PlanItem.objects.create(plan_purchase=self.purchases, num='2026-TEST-DEL', is_public=True)
         PlanItemDetail.objects.create(
@@ -776,6 +782,7 @@ class TreasuryPaymentCodeFilterTestCase(TestCase):
     что уже был фильтр `departments` (M2M)."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         from procurement.models import FunctionalCode, ExternalEconomicCode
 
         kind = KindOfPayment.objects.create(name='Тестовый платёж (фильтр по кодам)')
@@ -817,6 +824,7 @@ class TreasuryPaymentAutoRecomputeTestCase(TestCase):
     """Этап 4.3: автоматический пересчёт факта квартального плана договора по платёжкам."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         self.kind_normal = KindOfPayment.objects.create(name='Тестовый платёж 4.3')
         self.kind_refund = KindOfPayment.objects.create(name='Тестовый возврат 4.3', is_refund=True)
         supplier = Supplier.objects.create(name='Тестовый поставщик 4.3')
@@ -1297,6 +1305,7 @@ class ContractDepartmentFilterTestCase(TestCase):
         )
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         supplier = Supplier.objects.create(name='Тестовый поставщик department-filter')
         self.dept_1 = Department.objects.create(full_name='Управление CD-1', short_name='CD1')
         self.dept_2 = Department.objects.create(full_name='Управление CD-2', short_name='CD2')
@@ -1368,6 +1377,7 @@ class ContractCodeFilterTestCase(TestCase):
         )
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         from procurement.models import FunctionalCode, ExternalEconomicCode
 
         supplier = Supplier.objects.create(name='Тестовый поставщик code-filter')
@@ -1592,8 +1602,12 @@ class PlanItemHistoryEventTestCase(TestCase):
 
         self.buyer_client = APIClient()
         buyer = get_user_model().objects.create_user(username='buyer_hist', password='x')
-        buyer.profile.role = UserRoleType.PURCHASING_SPECIALIST
+        buyer.profile.buyer = Buyer.objects.create(shot_name='????????', full_name='???????? ???')
         buyer.profile.save()
+        PlanItemDetail.objects.create(
+            plan_item=self.plan_item, title='???????', buyer=buyer.profile.buyer,
+            status=PlanItemStatus.ACTIVE,
+        )
         self.buyer_client.force_authenticate(user=buyer)
 
     def _create_event(self, client):
@@ -1611,12 +1625,11 @@ class PlanItemHistoryEventTestCase(TestCase):
             'Завершена',
         ])
 
-    def test_anonymous_can_create_event(self):
+    def test_anonymous_cannot_create_event(self):
         response = self._create_event(self.anon_client)
-        self.assertEqual(response.status_code, 201, response.data)
-        self.assertEqual(response.data['event_type_detail']['name'], self.event_type.name)
+        self.assertEqual(response.status_code, 401, response.data)
 
-    def test_buyer_can_create_but_not_edit_or_delete(self):
+    def test_buyer_can_create_and_edit_but_cannot_delete(self):
         from procurement.models import PlanItemHistoryEvent
         created = self._create_event(self.buyer_client)
         self.assertEqual(created.status_code, 201, created.data)
@@ -1625,7 +1638,7 @@ class PlanItemHistoryEventTestCase(TestCase):
         patch_response = self.buyer_client.patch(
             f'/api/plan_item_history_events/{event_id}/', {'occurred_at': '2026-01-01T00:00:00Z'}, format='json',
         )
-        self.assertEqual(patch_response.status_code, 403)
+        self.assertEqual(patch_response.status_code, 200)
 
         delete_response = self.buyer_client.delete(f'/api/plan_item_history_events/{event_id}/')
         self.assertEqual(delete_response.status_code, 403)
@@ -2054,6 +2067,7 @@ class InternalEconomicCodeNarrowedByEconomicClassTestCase(TestCase):
     def test_narrowed_to_codes_actually_used_with_that_article(self):
         from rest_framework.test import APIClient
         client = APIClient()
+        login_as_procurement_admin(client)
 
         response = client.get('/api/internal_economic_code/', {'economic_class': self.econ1.pk})
         self.assertEqual(response.status_code, 200)
@@ -2093,12 +2107,13 @@ class CustomCategoryTestCase(TestCase):
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['internal_codes_detail'][0]['code'], '1101008172')
 
-    def test_anyone_can_read(self):
+    def test_authenticated_user_can_read(self):
         from rest_framework.test import APIClient
         from procurement.models import CustomCategory
         CustomCategory.objects.create(name='Читаемая категория')
-        anon_client = APIClient()
-        response = anon_client.get('/api/custom_categories/')
+        user_client = APIClient()
+        user_client.force_authenticate(get_user_model().objects.create_user(username='catalog-reader'))
+        response = user_client.get('/api/custom_categories/')
         self.assertEqual(response.status_code, 200)
         # +3 — категории из data-миграции 0052_seed_custom_categories (ПО/Реагенты/Прочие),
         # применяются и в тестовой БД.
@@ -2110,6 +2125,7 @@ class DepartmentLimitAvailabilityTestCase(TestCase):
     зарезервированного через PlanShare (решение пользователя 2026-11-03)."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         self.department = Department.objects.create(full_name='Тестовый отдел ДЛ', short_name='ТОДЛ')
         self.iec = InternalEconomicClassifier.objects.create(code='1100300099', name='Подстатья ДЛ')
 
@@ -2498,6 +2514,7 @@ class PlanItemCodeFilterTestCase(TestCase):
     реестр года и фильтровать на клиенте."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         from procurement.models import FunctionalCode, ExternalEconomicCode
 
         self.purchases = Purchases.objects.create(year=2026)
@@ -2587,6 +2604,7 @@ class PlanItemInternalBudgetCostDisplayAndFilterTestCase(TestCase):
     есть, строка — NULL) и проверяет и отображение, и фильтр по коду."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         from procurement.models import FunctionalCode, ExternalEconomicCode
 
         self.purchases = Purchases.objects.create(year=2026)
@@ -2636,6 +2654,7 @@ class PlanItemPlanSharesUnsetFilterTestCase(TestCase):
     (`BudgetCosts`), но ни у одной его строки нет ни одной активной `PlanShare`."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         self.purchases = Purchases.objects.create(year=2026)
         self.dept = Department.objects.create(full_name='Управление 1', short_name='У1')
 
@@ -2722,6 +2741,7 @@ class PlanItemBuyerDepartmentFilterTestCase(TestCase):
     подразделением, для которого проводится закупка (через PlanShare)."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         self.purchases = Purchases.objects.create(year=2026)
         self.buyer_a = Buyer.objects.create(shot_name='Иванов И.И.', full_name='Иванов Иван Иванович')
         self.buyer_b = Buyer.objects.create(shot_name='Петров П.П.', full_name='Петров Пётр Петрович')
@@ -2841,6 +2861,9 @@ class PlanItemListQueryCountTestCase(TestCase):
     позицию плана и на каждую её строку бюджета вместо уже готового префетча/аннотации.
     Доказываем количество SQL-запросов на страницу НЕ растёт с числом позиций/строк
     бюджета — O(1) от размера страницы, а не O(N)."""
+
+    def setUp(self):
+        login_as_procurement_admin(self.client)
 
     def _build_plan_items(self, count):
         purchases = Purchases.objects.create(year=2027)
@@ -3084,6 +3107,7 @@ class PlanItemContractsCountTestCase(TestCase):
     не меняется — проверяем, что обе формы отдаются одновременно."""
 
     def setUp(self):
+        login_as_procurement_admin(self.client)
         self.purchases = Purchases.objects.create(year=2027)
         department_a = Department.objects.create(full_name='Упр. А (CC)', short_name='УА-CC')
         department_b = Department.objects.create(full_name='Упр. Б (CC)', short_name='УБ-CC')
@@ -3241,6 +3265,7 @@ class PlanItemCreateWithFinancingTestCase(TestCase):
         from rest_framework.test import APIClient
 
         self.client = APIClient()
+        login_as_procurement_admin(self.client)
         self.plan = Purchases.objects.create(year=2027)
         self.buyer = Buyer.objects.create(shot_name='Исполнитель', full_name='Исполнитель закупки')
         self.holder = Department.objects.create(short_name='Держатель', full_name='Держатель лимита')
@@ -3309,6 +3334,7 @@ class PlanItemCreateWithFinancingTestCase(TestCase):
 
 class PlanItemDataChangesTestCase(TestCase):
     def setUp(self):
+        login_as_procurement_admin(self.client)
         self.plan = Purchases.objects.create(year=2027, purchase_id=107, is_draft=0)
         self.item = {
             'id': 42, 'purchases_id': 107, 'num': '2027-102377498-42',
@@ -3371,7 +3397,7 @@ class PlanItemDataChangesTestCase(TestCase):
 
         client = APIClient()
         url = f'/api/plan_items_details/{self.detail.pk}/'
-        self.assertEqual(client.patch(url, {'title': 'Правка'}, format='json').status_code, 403)
+        self.assertEqual(client.patch(url, {'title': 'Правка'}, format='json').status_code, 401)
         user = get_user_model().objects.create_user(username='audit-editor')
         client.force_authenticate(user)
         self.assertEqual(client.patch(url, {'title': 'Правка'}, format='json').status_code, 403)

@@ -1,6 +1,7 @@
 import copy
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from procurement.models import TreasuryPayment
@@ -51,7 +52,7 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
     class Meta:
         model = TreasuryPayment
         fields = [
-            'id', 'contract', 'quarter', 'payment_number', 'payment_year', 'payment_date',
+            'id', 'contract', 'plan_item', 'quarter', 'payment_number', 'payment_year', 'payment_date',
             'save_date', 'created_at', 'changed_at', 'amount', 'kind', 'kind_detail', 'notice',
             'procurement_title', 'plan_item_id', 'plan_item_num',
             'internal_economic_class', 'internal_economic_class_detail',
@@ -66,7 +67,7 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
         return (
             first_contract_item.plan_share.budget_cost.plan_item
             if first_contract_item
-            else None
+            else obj.contract.plan_item if obj.contract_id else obj.plan_item
         )
 
     def _get_contract_item(self, obj):
@@ -83,6 +84,7 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
             next(iter(contract_items), None),
         )
 
+    @extend_schema_field(DepartmentSerializer(many=True))
     def get_departments_detail(self, obj):
         if not obj.contract_id:
             return DepartmentSerializer(obj.departments.all(), many=True).data
@@ -97,8 +99,6 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
         ).data
 
     def get_procurement_title(self, obj):
-        if not obj.contract_id:
-            return None
         contract_item = self._get_contract_item(obj)
         if contract_item and contract_item.title:
             return contract_item.title
@@ -134,6 +134,10 @@ class TreasuryPaymentSerializer(serializers.ModelSerializer):
             if field != 'departments':
                 setattr(preview, field, value)
         if preview.contract_id:
+            if preview.plan_item_id:
+                raise serializers.ValidationError({
+                    'plan_item': 'Для платежа по договору позиция определяется по договору.',
+                })
             self._resolve_contract_codes(preview, attrs)
         try:
             preview.clean()

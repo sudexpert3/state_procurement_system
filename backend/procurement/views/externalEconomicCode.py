@@ -1,7 +1,5 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, filters
-from rest_framework.permissions import AllowAny
-
 from procurement.models import ExternalEconomicCode
 from procurement.serializers import ExternalEconomicCodeSerializer
 
@@ -9,7 +7,6 @@ from procurement.serializers import ExternalEconomicCodeSerializer
 class ExternalEconomicCodeViewSet(viewsets.ModelViewSet):
     queryset = ExternalEconomicCode.objects.all()
     serializer_class = ExternalEconomicCodeSerializer
-    permission_classes = [AllowAny]  # Временный режим локальной отладки без авторизации
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = None
     search_fields = ['code_api', 'description']

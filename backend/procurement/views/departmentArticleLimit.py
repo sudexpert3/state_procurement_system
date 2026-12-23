@@ -4,7 +4,8 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny
+
+from procurement.access import ProcurementAccess, ScopedProcurementQueryset
 from rest_framework.response import Response
 
 from core.choices import PlanItemStatus
@@ -38,7 +39,7 @@ class DepartmentArticleLimitFilter(django_filters.FilterSet):
         fields = ['status', 'functional_class', 'economic_class', 'internal_economic_class', 'department', 'year']
 
 
-class DepartmentArticleLimitViewSet(viewsets.ModelViewSet):
+class DepartmentArticleLimitViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
     """Страница «Распределение лимитов» (решение пользователя 2026-11-23) — прямой CRUD,
     без согласования через ChangeRequest: доступ и так ограничен ролью (финансист/админ,
     см. get_permissions()). Перевод DRAFT -> ACTIVE — через action `activate`, не PATCH.
@@ -73,14 +74,9 @@ class DepartmentArticleLimitViewSet(viewsets.ModelViewSet):
     filterset_class = DepartmentArticleLimitFilter
 
     def get_permissions(self):
-        # Исправлено (2026-11-28, баг найден фронтендом): чтение (list/retrieve/
-        # article_availability/overspend_summary) должно быть AllowAny, как и у остальных
-        # вьюсетов в однопользовательском режиме (см. ContractViewSet.get_permissions(),
-        # CustomCategoryViewSet.get_permissions()) — раньше capability требовалась на ВСЕ
-        # действия, из-за чего страница «Распределение лимитов» получала 401 на простом GET.
         if self.action in ('create', 'update', 'partial_update', 'destroy', 'activate'):
             return [has_capability('department_limits')()]
-        return [AllowAny()]
+        return [ProcurementAccess()]
 
     def list(self, request, *args, **kwargs):
         """Переопределён, чтобы считать `plan_amount`/`paid_amount` ОДНИМ проходом на всю

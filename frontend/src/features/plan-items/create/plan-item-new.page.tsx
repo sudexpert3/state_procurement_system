@@ -11,12 +11,14 @@ import {
 import { href, Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
+import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { Textarea } from "@/shared/components/ui/textarea";
 import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
+import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 import { ROUTES } from "@/shared/model/routes";
 
 import { BeneficiaryDepartmentsSelect } from "../beneficiary-departments-select";
@@ -191,6 +193,8 @@ const PositionForm = ({
   initialPlan: number;
 }) => {
   const navigate = useNavigate();
+  const { data: user } = useCurrentUser();
+  const isDraft = user?.role === "DEPARTMENT_FINANCIER";
   const form = useForm<CreatePositionValues>({
     resolver: zodResolver(createPositionSchema),
     defaultValues: {
@@ -267,9 +271,16 @@ const PositionForm = ({
           void queryClient.invalidateQueries({
             queryKey: ["get", "/api/plan_items/"],
           });
-          toast.success("Позиция плана создана");
+          void queryClient.invalidateQueries({
+            queryKey: ["get", "/api/change_requests/"],
+          });
+          toast.success(
+            isDraft ? "Черновик позиции создан" : "Позиция плана создана",
+          );
           navigate(href(ROUTES.PLAN_ITEM, { id: String(item.id) }));
         },
+        onError: (error) =>
+          handleHttpError(error, "Не удалось создать позицию", true),
       },
     );
   });
@@ -280,7 +291,11 @@ const PositionForm = ({
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-bold">Новая позиция плана закупок</h1>
           <Button type="submit" disabled={create.isPending}>
-            {create.isPending ? "Сохранение…" : "Сохранить позицию"}
+            {create.isPending
+              ? "Сохранение…"
+              : isDraft
+                ? "Сохранить черновик"
+                : "Сохранить позицию"}
           </Button>
         </header>
         <fieldset disabled={create.isPending} className="min-w-0 space-y-4">
@@ -305,7 +320,13 @@ const PositionForm = ({
           </PositionSection>
           <PositionFinancing
             year={year}
-            departments={departments}
+            departments={
+              isDraft
+                ? departments.filter(
+                    (department) => department.id === user.department,
+                  )
+                : departments
+            }
             functionalCodes={(functional.data ?? []).map((code) => ({
               id: code.id,
               label: `${code.code_api} · ${code.description ?? ""}`,

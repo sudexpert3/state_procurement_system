@@ -129,11 +129,8 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.SessionAuthentication',
         'rest_framework.authentication.BasicAuthentication',
     ),
-    # AllowAny остаётся дефолтом для уже существующих ~20 вьюсетов (решение пользователя
-    # 2026-11-14 — ролевые ограничения на них навешиваются отдельным следующим шагом).
-    # Новые эндпоинты (управление пользователями и т.п.) задают permission_classes явно.
     'DEFAULT_PERMISSION_CLASSES': (
-        'rest_framework.permissions.AllowAny',
+        'procurement.access.ProcurementAccess',
     ),
     'DEFAULT_RENDERER_CLASSES': ('rest_framework.renderers.JSONRenderer',),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',

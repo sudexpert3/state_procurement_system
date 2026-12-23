@@ -164,6 +164,13 @@ export const createColumns = (
     ),
   },
   {
+    accessorKey: "remaining_amount",
+    header: "Свободный остаток",
+    cell: ({ getValue }) => (
+      <DataTableCell>{formatByn(getValue<string>())}</DataTableCell>
+    ),
+  },
+  {
     accessorKey: "note",
     header: "Примечание",
     // `note` — тоже TextField без ограничения длины (как и имя ЭКР внутреннего

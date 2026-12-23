@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 
 import { ChevronDownIcon, PencilIcon } from "lucide-react";
 
-import { useCurrentUser } from "@/services/auth";
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
 import {
   ContractDetailBody,
   ContractForm,
@@ -53,7 +53,7 @@ const ContractCard = ({
   buyerName?: string;
   defaultOpen: boolean;
   onEdit?: () => void;
-  onAddPayment: (target: QuarterlyPaymentTarget) => void;
+  onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 }) => {
   const [open, setOpen] = useState(defaultOpen);
   const { paidCents, balanceCents, totalCents } =
@@ -196,6 +196,17 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
     buyers?.map((buyer) => [buyer.id, buyer.shot_name]),
   );
   const canEdit = user?.role === "ADMIN_MAIN" || user?.role === "FINANCIER";
+  const canCreate =
+    plan.is_active !== false &&
+    (canEdit ||
+      (user?.role === "DEPARTMENT_FINANCIER" &&
+        plan.economic_details.some((row) =>
+          row.cost_departments.some(
+            (share) =>
+              share.status === "ACTIVE" &&
+              share.department_detail.id === user.department,
+          ),
+        )));
   const planTotal = Number(plan.aggregated_cost?.total_cost ?? 0);
   const contractsTotal = useMemo(
     () =>
@@ -221,7 +232,7 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
   return (
     <SectionCard title="Договоры">
       <CardContent className="space-y-4 px-2">
-        {canEdit && (
+        {canCreate && (
           <Button onClick={() => setEditor({ item: null })}>
             Добавить договор
           </Button>
@@ -313,8 +324,10 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
                           ? () => setEditor({ item: contract })
                           : undefined
                       }
-                      onAddPayment={(target) =>
-                        setPaymentDraft({ contract, target })
+                      onAddPayment={
+                        hasScopedProcurementAccess(user)
+                          ? undefined
+                          : (target) => setPaymentDraft({ contract, target })
                       }
                     />
                   </li>

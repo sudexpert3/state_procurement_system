@@ -1,7 +1,5 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, filters
-from rest_framework.permissions import AllowAny
-
 from procurement.models import OkrbProduct
 from procurement.serializers import OkrbProductSerializer
 
@@ -9,7 +7,6 @@ from procurement.serializers import OkrbProductSerializer
 class OkrbProductViewSet(viewsets.ModelViewSet):
     queryset = OkrbProduct.objects.all()
     serializer_class = OkrbProductSerializer
-    permission_classes = [AllowAny]
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = None
     search_fields = ['code', 'title']

@@ -24,6 +24,7 @@ class PlanItemStatus(models.TextChoices):
 class ChangeRequestKind(models.TextChoices):
     """Что меняем — определяет, какие дочерние черновики создаются и как применяется одобрение."""
     PLAN_ITEM_CHANGE = 'PLAN_ITEM_CHANGE', 'Изменение позиции плана'
+    PLAN_ITEM_CREATION = 'PLAN_ITEM_CREATION', 'Новая позиция плана'
     PLAN_ITEM_EXCLUSION = 'PLAN_ITEM_EXCLUSION', 'Исключение позиции плана'
     # Перераспределение лимита между держателями/статьями/кварталами — специалист сам
     # предлагает набор изменений BudgetQuarterlyLimit (откуда/куда/сколько), сумма нетто = 0.
@@ -116,6 +117,7 @@ class QuarterTypes(models.TextChoices):
 
 
 class UserRoleType(models.TextChoices):
+    DEPARTMENT_FINANCIER = 'DEPARTMENT_FINANCIER', 'Финансист подразделения'
     ADMIN_MAIN = 'ADMIN_MAIN', 'Главный администратор'
     # ПОлный доступ: создание, редактирование, удаление любых данных.
     # Создание пользователей и их администрирование, просмотр журнала логов (при его наличии в будущем)

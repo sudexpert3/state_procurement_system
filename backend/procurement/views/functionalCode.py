@@ -1,7 +1,5 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets, filters
-from rest_framework.permissions import AllowAny
-
 from procurement.models import FunctionalCode
 from procurement.serializers import FunctionalCodeSerializer
 
@@ -9,7 +7,6 @@ from procurement.serializers import FunctionalCodeSerializer
 class FunctionalCodeViewSet(viewsets.ModelViewSet):
     queryset = FunctionalCode.objects.all()
     serializer_class = FunctionalCodeSerializer
-    permission_classes = [AllowAny]  # Временный режим локальной отладки без авторизации
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = None
     search_fields = ['code_api', 'description']

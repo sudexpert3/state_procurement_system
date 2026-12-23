@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { PencilIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
 import { QuarterlyFinanceTable } from "@/services/contracts";
 import { invalidateContractPayments, PaymentForm } from "@/services/payments";
 import { rqClient } from "@/shared/api/instance";
@@ -73,11 +74,18 @@ const columns = (
 ];
 
 export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
+  const { data: user } = useCurrentUser();
+  const readOnly = hasScopedProcurementAccess(user);
   const { contracts, isLoading, selectedContract, setSelectedId } =
     usePlanItemContracts(plan.id);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<TreasuryPayment | null>(null);
+  const [directPayment, setDirectPayment] = useState(false);
+
+  const directPayments = rqClient.useQuery("get", "/api/payments/", {
+    params: { query: { plan_item: plan.id, limit: 1000 } },
+  });
 
   const paymentsQuery = rqClient.useQuery(
     "get",
@@ -90,13 +98,18 @@ export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const handleAdd = () => {
+    setDirectPayment(false);
     setEditingItem(null);
     setDrawerOpen(true);
   };
-  const handleEdit = useCallback((item: TreasuryPayment) => {
-    setEditingItem(item);
-    setDrawerOpen(true);
-  }, []);
+  const handleEdit = useCallback(
+    (item: TreasuryPayment) => {
+      setDirectPayment(item.plan_item === plan.id);
+      setEditingItem(item);
+      setDrawerOpen(true);
+    },
+    [plan.id],
+  );
   const handleDelete = useCallback(
     (id: number) => {
       setDeletingId(id);
@@ -120,18 +133,46 @@ export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
   );
 
   const paymentColumns = useMemo(
-    () => columns(handleEdit, handleDelete, deletingId),
-    [handleEdit, handleDelete, deletingId],
+    () =>
+      columns(handleEdit, handleDelete, deletingId).filter(
+        (column) => !readOnly || column.id !== "actions",
+      ),
+    [handleEdit, handleDelete, deletingId, readOnly],
   );
 
   return (
     <SectionCard title="Платежи">
       <CardContent className="space-y-4 px-2">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium">
+              Платежи по позиции без договора
+            </p>
+            {!readOnly && plan.is_active !== false && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingItem(null);
+                  setDirectPayment(true);
+                  setDrawerOpen(true);
+                }}>
+                <PlusIcon size={16} />
+                Добавить платёж
+              </Button>
+            )}
+          </div>
+          <DataTable
+            data={directPayments.data?.results ?? []}
+            columns={paymentColumns}
+            isLoading={directPayments.isLoading}
+            pagination={false}
+          />
+        </div>
         {isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : contracts.length === 0 ? (
           <p className="text-muted-foreground text-sm">
-            По этому пункту плана договоров нет — платить не по чему.
+            По этому пункту плана договоров нет.
           </p>
         ) : (
           <>
@@ -152,10 +193,12 @@ export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
                   <p className="text-sm font-medium">
                     Договор № {selectedContract.number}
                   </p>
-                  <Button size="sm" onClick={handleAdd}>
-                    <PlusIcon size={16} />
-                    Добавить платёж
-                  </Button>
+                  {!readOnly && (
+                    <Button size="sm" onClick={handleAdd}>
+                      <PlusIcon size={16} />
+                      Добавить платёж
+                    </Button>
+                  )}
                 </div>
 
                 <DataTable
@@ -178,16 +221,20 @@ export const PaymentsTab = ({ plan }: { plan: PlanItemFull }) => {
                 </div>
               </div>
             )}
-
-            <PaymentForm
-              open={drawerOpen}
-              item={editingItem}
-              fixedContract={selectedContract ?? undefined}
-              plan={plan}
-              onClose={() => setDrawerOpen(false)}
-              onSuccess={invalidatePayments}
-            />
           </>
+        )}
+        {drawerOpen && (
+          <PaymentForm
+            open={drawerOpen}
+            item={editingItem}
+            fixedContract={
+              directPayment ? undefined : (selectedContract ?? undefined)
+            }
+            directPlanPayment={directPayment}
+            plan={plan}
+            onClose={() => setDrawerOpen(false)}
+            onSuccess={invalidatePayments}
+          />
         )}
       </CardContent>
     </SectionCard>

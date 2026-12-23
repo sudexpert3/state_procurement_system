@@ -26,17 +26,19 @@ const invalidate = () =>
     queryKey: ["get", "/api/plan_item_history_events/"],
   });
 
-// Таб «История реализации» (запрос пользователя, 2026-11-27, п.4.2) — ряд
-// кнопок по видам события (каждая сразу создаёт запись, без формы — "дата
-// формируется автоматически" на бэке) + таблица уже созданных событий.
-// Создание доступно всем (AllowAny на бэке — закупщик фиксирует ход
-// реализации), правка/удаление — только ADMIN_MAIN/FINANCIER
-// (CAPABILITIES['plan_item_history_manage']), тот же принцип проверки роли,
-// что и в contracts.page.tsx/contract-detail-body.tsx.
-export const HistoryTab = ({ planItemId }: { planItemId: number }) => {
+export const HistoryTab = ({
+  planItemId,
+  buyerId,
+}: {
+  planItemId: number;
+  buyerId?: number;
+}) => {
   const { data: currentUser } = useCurrentUser();
   const canManage =
     currentUser?.role === "ADMIN_MAIN" || currentUser?.role === "FINANCIER";
+  const isAssigned = buyerId != null && currentUser?.buyer === buyerId;
+  const canAdd =
+    canManage || isAssigned || currentUser?.role === "MAIN_PURCHASER";
 
   const eventTypesQuery = rqClient.useQuery(
     "get",
@@ -161,7 +163,7 @@ export const HistoryTab = ({ planItemId }: { planItemId: number }) => {
       },
     ];
 
-    if (!canManage) return base;
+    if (!canManage && !isAssigned) return base;
 
     return [
       {
@@ -169,16 +171,21 @@ export const HistoryTab = ({ planItemId }: { planItemId: number }) => {
         size: 70,
         cell: ({ row }) => (
           <DataTableCell>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setEditingItem(row.original)}>
-              <PencilIcon size={16} className="text-muted-foreground" />
-            </Button>
-            <DeleteButton
-              onConfirm={() => handleDelete(row.original.id)}
-              isPending={deletingId === row.original.id}
-            />
+            {(canManage ||
+              row.original.user_detail?.id === currentUser?.id) && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setEditingItem(row.original)}>
+                <PencilIcon size={16} className="text-muted-foreground" />
+              </Button>
+            )}
+            {canManage && (
+              <DeleteButton
+                onConfirm={() => handleDelete(row.original.id)}
+                isPending={deletingId === row.original.id}
+              />
+            )}
           </DataTableCell>
         ),
         enableSorting: false,
@@ -186,27 +193,28 @@ export const HistoryTab = ({ planItemId }: { planItemId: number }) => {
       },
       ...base,
     ];
-  }, [canManage, deletingId, handleDelete]);
+  }, [canManage, currentUser?.id, deletingId, handleDelete, isAssigned]);
 
   return (
     <SectionCard title="История реализации">
       <CardContent className="space-y-4 px-2">
-        {eventTypesQuery.isLoading ? (
-          <Skeleton className="h-9 w-full" />
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {eventTypes.map((type) => (
-              <Button
-                key={type.id}
-                variant="outline"
-                size="sm"
-                disabled={createMutation.isPending}
-                onClick={() => handleAddEvent(type.id)}>
-                {type.name}
-              </Button>
-            ))}
-          </div>
-        )}
+        {canAdd &&
+          (eventTypesQuery.isLoading ? (
+            <Skeleton className="h-9 w-full" />
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {eventTypes.map((type) => (
+                <Button
+                  key={type.id}
+                  variant="outline"
+                  size="sm"
+                  disabled={createMutation.isPending}
+                  onClick={() => handleAddEvent(type.id)}>
+                  {type.name}
+                </Button>
+              ))}
+            </div>
+          ))}
 
         <DataTable
           data={events}

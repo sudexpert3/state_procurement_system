@@ -6,7 +6,7 @@ import { rqClient } from "@/shared/api/instance";
 // распределено больше, чем доступно (не блокирует, только предупреждает,
 // см. CurrentStatus.md). Статей с перерасходом ожидается немного, лимит
 // запроса — с запасом, как и в других местах проекта (contractsQuery limit: 1000).
-export const useOverspendSummary = (year: number) =>
+export const useOverspendSummary = (year: number, enabled = true) =>
   rqClient.useQuery(
     "get",
     "/api/department_article_limits/overspend_summary/",
@@ -14,6 +14,7 @@ export const useOverspendSummary = (year: number) =>
       params: { query: { year, limit: 1000 } },
     },
     {
+      enabled,
       // Экшен не вызывает paginate_queryset() — фактический ответ плоский
       // массив, хотя drf-spectacular описал его как пагинированный объект
       // (проверено на живых данных: GET .../overspend_summary/ -> `[]`, а не

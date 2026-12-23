@@ -1,6 +1,6 @@
 import type { PlanItemFull } from "@/shared/api/schema";
 
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 
 import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
@@ -24,6 +24,7 @@ import { PaymentsTab } from "./tabs/payments-tab";
 
 const PlanItemDetailPage = () => {
   const { id } = useParams();
+  const [search] = useSearchParams();
   const { data: user } = useCurrentUser();
 
   const { data, isLoading, isError } = rqClient.useQuery(
@@ -39,6 +40,22 @@ const PlanItemDetailPage = () => {
   const canEdit =
     plan?.is_active !== false &&
     (user?.role === "ADMIN_MAIN" || user?.role === "FINANCIER");
+  const departmentId =
+    user?.role === "DEPARTMENT_FINANCIER" ? user.department : null;
+  const holders =
+    plan?.economic_details
+      .flatMap((line) => line.cost_departments)
+      .filter((share) => share.status === "ACTIVE")
+      .map((share) => share.department_detail.id) ?? [];
+  const isPendingCreation = plan?.is_pending_creation === true;
+  const requestsSelected =
+    isPendingCreation || search.get("tab") === "change-request";
+  const editInternal = isInternal && canEdit && !requestsSelected;
+  const canRequest =
+    user?.role !== "PURCHASING_SPECIALIST" &&
+    (user?.role !== "DEPARTMENT_FINANCIER" ||
+      isPendingCreation ||
+      (departmentId != null && holders.includes(departmentId)));
   // const plan2 = planItemDetailMock.find((p) => String(p.id) === id);
 
   if (isError) {
@@ -59,7 +76,11 @@ const PlanItemDetailPage = () => {
         <div className="w-full space-y-4">
           <SubjectInfoCard plan={plan} />
 
-          <Tabs defaultValue="info" className="w-full gap-4">
+          <Tabs
+            defaultValue={
+              canRequest && requestsSelected ? "change-request" : "info"
+            }
+            className="w-full gap-4">
             {/* Та же акцентная схема (variant="line" + chart-4), что и в
                 табах создания позиции (form-tabs-navigation.tsx) — разделы
                 карточки раньше терялись на фоне страницы (bg-accent их почти
@@ -94,13 +115,17 @@ const PlanItemDetailPage = () => {
                   className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
                   История изменений
                 </TabsTrigger>
-                {(!isInternal || canEdit) && (
-                  <TabsTrigger
-                    value="change-request"
-                    className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
-                    {isInternal ? "Редактирование" : "Заявка на изменение"}
-                  </TabsTrigger>
-                )}
+                {canRequest &&
+                  (!isInternal ||
+                    canEdit ||
+                    departmentId != null ||
+                    requestsSelected) && (
+                    <TabsTrigger
+                      value="change-request"
+                      className="data-active:text-chart-4 after:bg-chart-4 hover:text-chart-4 text-[15px] font-medium transition-colors">
+                      {editInternal ? "Редактирование" : "Заявка"}
+                    </TabsTrigger>
+                  )}
               </TabsList>
             </Card>
 
@@ -117,7 +142,12 @@ const PlanItemDetailPage = () => {
             </TabsContent>
 
             <TabsContent value="history">
-              <HistoryTab planItemId={plan.id} />
+              <HistoryTab
+                planItemId={plan.id}
+                buyerId={
+                  (plan.buyer_detail as unknown as { id: number } | null)?.id
+                }
+              />
             </TabsContent>
 
             <TabsContent value="data-changes">
@@ -125,13 +155,16 @@ const PlanItemDetailPage = () => {
             </TabsContent>
 
             <TabsContent value="change-request">
-              {isInternal ? (
-                canEdit && <PlanDataEditor planItemId={plan.id} />
+              {editInternal ? (
+                <PlanDataEditor planItemId={plan.id} />
               ) : (
-                <ChangeRequestTab
-                  planItemId={plan.id}
-                  isPublic={plan.is_public !== false}
-                />
+                canRequest && (
+                  <ChangeRequestTab
+                    planItemId={plan.id}
+                    isPublic={plan.is_public !== false}
+                    isPendingCreation={isPendingCreation}
+                  />
+                )
               )}
             </TabsContent>
           </Tabs>

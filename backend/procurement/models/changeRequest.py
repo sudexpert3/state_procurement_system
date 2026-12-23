@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 from core.choices import ChangeRequestKind, ChangeRequestStatus
@@ -47,6 +48,14 @@ class ChangeRequest(models.Model):
         null=True, blank=True,
     )
     kind = models.CharField("Вид заявки", max_length=32, choices=ChangeRequestKind.choices)
+    applicant = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='procurement_requests', verbose_name="Заявитель",
+    )
+    department = models.ForeignKey(
+        'Department', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='procurement_requests', verbose_name="Подразделение заявителя",
+    )
     status = models.CharField("Статус", max_length=16, choices=ChangeRequestStatus.choices,
                               default=ChangeRequestStatus.DRAFT, db_index=True)
 

@@ -1,4 +1,4 @@
-import type { ApiSchemas, Buyer, User } from "@/shared/api/schema";
+import type { ApiSchemas, Buyer, Department, User } from "@/shared/api/schema";
 
 import { useMemo, useRef } from "react";
 
@@ -40,6 +40,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { flattenDepartments } from "@/shared/lib/helpers/flatten-tree";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
 import { ROLE_OPTIONS, ROLES_WITH_BUYER } from "./role-labels";
@@ -65,6 +66,7 @@ const defaultValues: UserFormInput = {
   is_active: true,
   role: "PURCHASING_SPECIALIST",
   buyer: null,
+  department: null,
   password: "",
 };
 
@@ -85,6 +87,7 @@ export const UserForm = ({ open, item, buyers, onClose, onSuccess }: Props) => {
         is_active: item.is_active ?? true,
         role: item.role,
         buyer: item.buyer ?? null,
+        department: item.department ?? null,
         password: "",
       }
     : defaultValues;
@@ -101,6 +104,17 @@ export const UserForm = ({ open, item, buyers, onClose, onSuccess }: Props) => {
   });
 
   const role = useWatch({ control, name: "role" });
+  const { data: departmentTree } = rqClient.useQuery(
+    "get",
+    "/api/departments/",
+    {},
+    {
+      enabled: open && role === "DEPARTMENT_FINANCIER",
+    },
+  );
+  const departments = flattenDepartments(
+    (departmentTree ?? []) as unknown as Department[],
+  );
 
   const handleSuccess = (message: string) => {
     toast.success(message);
@@ -117,6 +131,8 @@ export const UserForm = ({ open, item, buyers, onClose, onSuccess }: Props) => {
       is_active: values.is_active,
       role: values.role,
       buyer: values.buyer,
+      department:
+        values.role === "DEPARTMENT_FINANCIER" ? values.department : null,
       ...(values.password ? { password: values.password } : {}),
     };
 
@@ -256,6 +272,39 @@ export const UserForm = ({ open, item, buyers, onClose, onSuccess }: Props) => {
             )}
           />
 
+          {role === "DEPARTMENT_FINANCIER" && (
+            <Controller
+              name="department"
+              control={control}
+              render={({ field, fieldState }) => (
+                <Field data-invalid={fieldState.invalid}>
+                  <FieldLabel>Подразделение-держатель</FieldLabel>
+                  <Select
+                    value={field.value == null ? "" : String(field.value)}
+                    onValueChange={(value) =>
+                      field.onChange(value ? Number(value) : null)
+                    }>
+                    <SelectTrigger aria-invalid={fieldState.invalid}>
+                      <SelectValue placeholder="Выберите подразделение" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {departments.map((department) => (
+                        <SelectItem
+                          key={department.id}
+                          value={String(department.id)}>
+                          {department.short_name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {fieldState.invalid && (
+                    <FieldError errors={[fieldState.error]} />
+                  )}
+                </Field>
+              )}
+            />
+          )}
+
           <Controller
             name="buyer"
             control={control}
@@ -288,8 +337,8 @@ export const UserForm = ({ open, item, buyers, onClose, onSuccess }: Props) => {
                 </Combobox>
                 {!ROLES_WITH_BUYER.includes(role) && (
                   <FieldDescription>
-                    Обычно заполняется только для ролей «Закупщик»/«Главный
-                    закупщик»
+                    Заполняется для пользователей, которым назначают позиции
+                    закупок
                   </FieldDescription>
                 )}
                 {fieldState.invalid && (

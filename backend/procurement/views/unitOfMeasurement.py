@@ -1,5 +1,5 @@
 from rest_framework import viewsets, filters
-from rest_framework.permissions import AllowAny
+
 from django_filters.rest_framework import DjangoFilterBackend
 
 from procurement.models import UnitOfMeasurement
@@ -13,7 +13,6 @@ class UnitOfMeasurementViewSet(viewsets.ModelViewSet):
     """
     queryset = UnitOfMeasurement.objects.all()
     serializer_class = UnitOfMeasurementSerializer
-    permission_classes = [AllowAny]  # Временный отладочный режим системы
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = None
     search_fields = ['code', 'short_name']

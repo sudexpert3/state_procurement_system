@@ -30,6 +30,7 @@ export const DepartmentLimitsMoneySummary = ({ items, isLoading }: Props) => {
     <div className="text-muted-foreground flex flex-wrap gap-x-3">
       <span>На сумму: {formatByn(totals.amount)}</span>
       <span>План: {formatByn(totals.plan)}</span>
+      <span>Свободный остаток: {formatByn(totals.amount - totals.plan)}</span>
       <span>Оплата: {formatByn(totals.paid)}</span>
     </div>
   );

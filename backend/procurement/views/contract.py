@@ -3,7 +3,8 @@ import datetime
 import django_filters
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, viewsets
-from rest_framework.permissions import AllowAny
+
+from procurement.access import ProcurementAccess, ScopedProcurementQueryset, restricted_profile
 
 from django.db.models import Exists, OuterRef, Prefetch, Q
 
@@ -142,7 +143,7 @@ class ContractFilter(CombinedRelationFilterSetMixin, django_filters.FilterSet):
         )
 
 
-class ContractViewSet(viewsets.ModelViewSet):
+class ContractViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
     """Эндпоинт управления и казначейского контроля реестра договоров ГКСЭ"""
     queryset = Contract.objects.all().prefetch_related(
         # select_related вглубь plan_share — иначе ContractItemSerializer.department_detail/
@@ -157,15 +158,12 @@ class ContractViewSet(viewsets.ModelViewSet):
         'treasury_payments__kind',
     ).distinct()
     serializer_class = ContractSerializer
-    # Чтение — временный отладочный режим системы (AllowAny для всех ролей, как и раньше).
-    # Запись (создание/правка/удаление) — запрос пользователя (2026-11-18): только
-    # «Главный администратор» и «Финансист» (см. procurement/permissions.py, CAPABILITIES).
-    permission_classes = [AllowAny]
-
     def get_permissions(self):
+        if self.action == 'create' and restricted_profile(self.request.user):
+            return [ProcurementAccess()]
         if self.action in ('create', 'update', 'partial_update', 'destroy'):
             return [has_capability('edit_contracts')()]
-        return [AllowAny()]
+        return [ProcurementAccess()]
 
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_class = ContractFilter

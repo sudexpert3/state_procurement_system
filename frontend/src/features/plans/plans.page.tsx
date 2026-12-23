@@ -7,6 +7,7 @@ import { Loader2Icon } from "lucide-react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
 import {
   useSyncAllPurchases,
   useSyncPurchaseItemsAction,
@@ -28,6 +29,8 @@ import { ROUTES } from "@/shared/model/routes";
 import { createColumns } from "./columns";
 
 const PlansPage = () => {
+  const { data: user } = useCurrentUser();
+  const canSync = !hasScopedProcurementAccess(user);
   const navigate = useNavigate();
 
   // "Вид колонок" должен стоять в одном ряду с заголовком и кнопкой
@@ -61,8 +64,11 @@ const PlansPage = () => {
   };
 
   const columns = useMemo(
-    () => createColumns(syncItems, syncingPurchaseId),
-    [syncItems, syncingPurchaseId],
+    () =>
+      createColumns(syncItems, syncingPurchaseId).filter(
+        (column) => canSync || column.id !== "sync",
+      ),
+    [canSync, syncItems, syncingPurchaseId],
   );
 
   const handleRowClick = (row: Purchase) => {
@@ -82,15 +88,17 @@ const PlansPage = () => {
           </p>
         </div>
         <div ref={setColumnsSlot} className="flex w-[32rem] justify-center" />
-        <Button
-          onClick={handleSyncAll}
-          disabled={syncAllMutation.isPending}
-          className="justify-self-end">
-          {syncAllMutation.isPending && (
-            <Loader2Icon size={16} className="animate-spin" />
-          )}
-          Синхронизировать список планов закупок с ЭТП
-        </Button>
+        {canSync && (
+          <Button
+            onClick={handleSyncAll}
+            disabled={syncAllMutation.isPending}
+            className="justify-self-end">
+            {syncAllMutation.isPending && (
+              <Loader2Icon size={16} className="animate-spin" />
+            )}
+            Синхронизировать список планов закупок с ЭТП
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col">
         <DataTable

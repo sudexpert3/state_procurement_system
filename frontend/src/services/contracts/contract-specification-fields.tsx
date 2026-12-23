@@ -4,6 +4,7 @@ import type { ContractFormInput, ContractFormValues } from "./contract.schema";
 
 import { Controller, useFieldArray, useWatch } from "react-hook-form";
 
+import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { InputField } from "@/shared/components/form/input-field";
 import { Button } from "@/shared/components/ui/button";
@@ -17,6 +18,7 @@ export function ContractSpecificationFields({
   contract: Contract | null;
   form: UseFormReturn<ContractFormInput, unknown, ContractFormValues>;
 }) {
+  const { data: user } = useCurrentUser();
   const {
     control,
     register,
@@ -36,7 +38,12 @@ export function ContractSpecificationFields({
   const plan = planQuery.data as PlanItemFull | undefined;
   const shares = (plan?.economic_details ?? []).flatMap((budget) =>
     budget.cost_departments
-      .filter((share) => share.status === "ACTIVE")
+      .filter(
+        (share) =>
+          share.status === "ACTIVE" &&
+          (user?.role !== "DEPARTMENT_FINANCIER" ||
+            share.department_detail.id === user.department),
+      )
       .map((share) => ({
         id: share.id,
         label: [

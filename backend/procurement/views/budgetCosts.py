@@ -1,6 +1,7 @@
 from rest_framework import viewsets, status, filters
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny
+
+from procurement.access import DepartmentDraftUpdate, ScopedProcurementQueryset
 from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
 
@@ -8,7 +9,7 @@ from procurement.models.budgetCosts import BudgetCosts
 from procurement.serializers import BudgetCostsImportSerializer, BudgetCostsSerializer  # Укажите ваш относительный или абсолютный путь
 
 
-class BudgetCostsViewSet(viewsets.ModelViewSet):
+class BudgetCostsViewSet(DepartmentDraftUpdate, ScopedProcurementQueryset, viewsets.ModelViewSet):
     """
     Эндпоинт для пакетного импорта и распределения годового финансового обеспечения закупки.
     Принимает сырые коды казначейства и автоматически увязывает их с иерархией ЭКР ГКСЭ.
@@ -20,7 +21,6 @@ class BudgetCostsViewSet(viewsets.ModelViewSet):
     )
 
     serializer_class = BudgetCostsSerializer
-    permission_classes = [AllowAny]  # Временный отладочный режим системы без авторизации
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     filterset_fields = ['year', 'purchases_items_id', 'budget_code', 'status', 'change_request', 'plan_item']
     # Поиск по номеру позиции плана (?search=2026-102377498-117) — запрошено фронтом для

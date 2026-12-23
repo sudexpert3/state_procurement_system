@@ -1,8 +1,6 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import AllowAny
-
 from procurement.permissions import has_capability
 from procurement.services.goszakupki_push import push_plan_items, delete_plan_items
 
@@ -24,7 +22,6 @@ class GosZakupkiPushPlanItemsAPIView(APIView):
 
 class GosZakupkiDeletePlanItemsAPIView(APIView):
     """Удаление позиций ГПЗ на goszakupki.by — delete-items (исключение позиции из плана)."""
-    permission_classes = [AllowAny]
 
     def post(self, request):
         plan_item_ids = request.data.get("plan_item_ids", [])

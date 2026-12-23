@@ -4,6 +4,7 @@ export const paymentSchema = z
   .object({
     mode: z.enum(["contract", "free"]),
     contract: z.number().nullable(),
+    plan_item: z.number().nullable(),
     departments: z.array(z.number()),
     economic_class: z.number().nullable(),
     functional_class: z.number().nullable(),

@@ -252,12 +252,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     get: operations["change_requests_list"];
     put?: never;
@@ -272,12 +266,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     post: operations["change_requests_create"];
     delete?: never;
@@ -304,12 +292,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     get: operations["change_requests_retrieve"];
     /**
@@ -323,12 +305,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     put: operations["change_requests_update"];
     post?: never;
@@ -353,12 +329,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     patch: operations["change_requests_partial_update"];
     trace?: never;
@@ -383,12 +353,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     post: operations["change_requests_approve_create"];
     delete?: never;
@@ -415,12 +379,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     get: operations["change_requests_forecast_retrieve"];
     put?: never;
@@ -451,12 +409,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     post: operations["change_requests_reject_create"];
     delete?: never;
@@ -485,12 +437,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     post: operations["change_requests_send_to_portal_create"];
     delete?: never;
@@ -519,12 +465,6 @@ export interface paths {
      *     POST   /change_requests/{id}/approve/  — одобрить
      *     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
      *     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
-     *
-     *     Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-     *     единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-     *     пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-     *     get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-     *     Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
      */
     post: operations["change_requests_submit_create"];
     delete?: never;
@@ -609,20 +549,14 @@ export interface paths {
     /**
      * @description Эндпоинт ручной корректировки квартального плана договора (Этап 4.3).
      *
-     *     planned_cost правится специалистом вручную; actual_cost пересчитывается
-     *     автоматически по платёжкам (TreasuryPayment) и, как правило, не редактируется
-     *     напрямую через этот эндпоинт — попытка завысить его сверх суммы договора будет
-     *     отклонена той же проверкой, что действует при разнесении платежа.
+     *     planned_cost правится специалистом вручную, actual_cost рассчитывается по платёжкам.
      */
     get: operations["contract_quarterly_finance_list"];
     put?: never;
     /**
      * @description Эндпоинт ручной корректировки квартального плана договора (Этап 4.3).
      *
-     *     planned_cost правится специалистом вручную; actual_cost пересчитывается
-     *     автоматически по платёжкам (TreasuryPayment) и, как правило, не редактируется
-     *     напрямую через этот эндпоинт — попытка завысить его сверх суммы договора будет
-     *     отклонена той же проверкой, что действует при разнесении платежа.
+     *     planned_cost правится специалистом вручную, actual_cost рассчитывается по платёжкам.
      */
     post: operations["contract_quarterly_finance_create"];
     delete?: never;
@@ -641,29 +575,20 @@ export interface paths {
     /**
      * @description Эндпоинт ручной корректировки квартального плана договора (Этап 4.3).
      *
-     *     planned_cost правится специалистом вручную; actual_cost пересчитывается
-     *     автоматически по платёжкам (TreasuryPayment) и, как правило, не редактируется
-     *     напрямую через этот эндпоинт — попытка завысить его сверх суммы договора будет
-     *     отклонена той же проверкой, что действует при разнесении платежа.
+     *     planned_cost правится специалистом вручную, actual_cost рассчитывается по платёжкам.
      */
     get: operations["contract_quarterly_finance_retrieve"];
     /**
      * @description Эндпоинт ручной корректировки квартального плана договора (Этап 4.3).
      *
-     *     planned_cost правится специалистом вручную; actual_cost пересчитывается
-     *     автоматически по платёжкам (TreasuryPayment) и, как правило, не редактируется
-     *     напрямую через этот эндпоинт — попытка завысить его сверх суммы договора будет
-     *     отклонена той же проверкой, что действует при разнесении платежа.
+     *     planned_cost правится специалистом вручную, actual_cost рассчитывается по платёжкам.
      */
     put: operations["contract_quarterly_finance_update"];
     post?: never;
     /**
      * @description Эндпоинт ручной корректировки квартального плана договора (Этап 4.3).
      *
-     *     planned_cost правится специалистом вручную; actual_cost пересчитывается
-     *     автоматически по платёжкам (TreasuryPayment) и, как правило, не редактируется
-     *     напрямую через этот эндпоинт — попытка завысить его сверх суммы договора будет
-     *     отклонена той же проверкой, что действует при разнесении платежа.
+     *     planned_cost правится специалистом вручную, actual_cost рассчитывается по платёжкам.
      */
     delete: operations["contract_quarterly_finance_destroy"];
     options?: never;
@@ -671,10 +596,7 @@ export interface paths {
     /**
      * @description Эндпоинт ручной корректировки квартального плана договора (Этап 4.3).
      *
-     *     planned_cost правится специалистом вручную; actual_cost пересчитывается
-     *     автоматически по платёжкам (TreasuryPayment) и, как правило, не редактируется
-     *     напрямую через этот эндпоинт — попытка завысить его сверх суммы договора будет
-     *     отклонена той же проверкой, что действует при разнесении платежа.
+     *     planned_cost правится специалистом вручную, actual_cost рассчитывается по платёжкам.
      */
     patch: operations["contract_quarterly_finance_partial_update"];
     trace?: never;
@@ -1470,18 +1392,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /**
-     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
-     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
-     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
-     */
+    /** @description События реализации позиции плана. */
     get: operations["plan_item_history_events_list"];
     put?: never;
-    /**
-     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
-     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
-     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
-     */
+    /** @description События реализации позиции плана. */
     post: operations["plan_item_history_events_create"];
     delete?: never;
     options?: never;
@@ -1496,32 +1410,16 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /**
-     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
-     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
-     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
-     */
+    /** @description События реализации позиции плана. */
     get: operations["plan_item_history_events_retrieve"];
-    /**
-     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
-     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
-     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
-     */
+    /** @description События реализации позиции плана. */
     put: operations["plan_item_history_events_update"];
     post?: never;
-    /**
-     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
-     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
-     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
-     */
+    /** @description События реализации позиции плана. */
     delete: operations["plan_item_history_events_destroy"];
     options?: never;
     head?: never;
-    /**
-     * @description Вкладка «История реализации» (2026-11-27, запрос пользователя): создание — AllowAny
-     *     (закупщик добавляет события по кнопкам, как и весь остальной API сейчас), правка/удаление
-     *     — только финансист/админ (CAPABILITIES['plan_item_history_manage']).
-     */
+    /** @description События реализации позиции плана. */
     patch: operations["plan_item_history_events_partial_update"];
     trace?: never;
   };
@@ -2090,11 +1988,6 @@ export interface components {
       readonly id: number;
       /** Версия пункта плана */
       plan_item?: number | null;
-      plan_item_detail?: {
-        id: number;
-        num: string | null;
-        title: string | null;
-      } | null;
       readonly plan_item_num: string;
       /** Статус */
       status?: components["schemas"]["StatusBd6Enum"];
@@ -2324,10 +2217,10 @@ export interface components {
     ChangeRequest: {
       readonly id: number;
       /** Позиция плана */
-      plan_item?: number | null;
+      readonly plan_item: number | null;
       readonly plan_item_num: string;
       /** Вид заявки */
-      kind: components["schemas"]["ChangeRequestKindEnum"];
+      readonly kind: components["schemas"]["ChangeRequestKindEnum"];
       readonly kind_display: string;
       /** Статус */
       readonly status: components["schemas"]["ChangeRequestStatusEnum"];
@@ -2354,6 +2247,8 @@ export interface components {
       /** Format: date-time */
       readonly changed_at: string;
       readonly portal_status: string | null;
+      /** Подразделение заявителя */
+      readonly department: number | null;
     };
     ChangeRequestForecast:
       | components["schemas"]["PlanItemChangeForecast"]
@@ -2362,6 +2257,7 @@ export interface components {
       | components["schemas"]["BudgetLimitCorrectionForecast"];
     /**
      * @description * `PLAN_ITEM_CHANGE` - Изменение позиции плана
+     *     * `PLAN_ITEM_CREATION` - Новая позиция плана
      *     * `PLAN_ITEM_EXCLUSION` - Исключение позиции плана
      *     * `LIMIT_REDISTRIBUTION` - Перераспределение лимита
      *     * `BUDGET_LIMIT_CORRECTION` - Корректировка лимита (Казначейство)
@@ -2369,6 +2265,7 @@ export interface components {
      */
     ChangeRequestKindEnum:
       | "PLAN_ITEM_CHANGE"
+      | "PLAN_ITEM_CREATION"
       | "PLAN_ITEM_EXCLUSION"
       | "LIMIT_REDISTRIBUTION"
       | "BUDGET_LIMIT_CORRECTION";
@@ -2398,8 +2295,6 @@ export interface components {
        * Format: date
        */
       contract_date?: string | null;
-      plan_item?: number | null;
-      received_date?: string | null;
       /** Исполнитель/Поставщик */
       supplier: number;
       readonly supplier_detail: components["schemas"]["Supplier"];
@@ -2412,6 +2307,14 @@ export interface components {
       buyer?: number | null;
       /** Основной договор (для Доп. соглашений) */
       parent_contract?: number | null;
+      /** Пункт плана закупок */
+      plan_item?: number | null;
+      readonly plan_item_detail: string;
+      /**
+       * Дата поступления в ООБФиЦ
+       * Format: date
+       */
+      received_date?: string | null;
       /** Регистрация в территориальном казначействе */
       is_registered_in_treasury?: boolean;
       /** Условия оплаты */
@@ -2423,7 +2326,7 @@ export interface components {
       planned_delivery_date: string;
       /** Примечание / Дополнительная информация */
       notice?: string | null;
-      /** Пункт перечня плана основных средств */
+      /** Пункт перечня основных средств */
       fixed_assets_plan_item?: string | null;
       /**
        * Вид процедуры закупки (Пункт)
@@ -2444,11 +2347,7 @@ export interface components {
       readonly is_urgent_warning: boolean;
       readonly quarterly_finance: unknown[];
       readonly payment_totals: {
-        paid: string;
-        remaining: string;
-        paid_by_year: Record<string, string>;
-        remaining_by_year: Record<string, string>;
-        is_multi_year: boolean;
+        [key: string]: unknown;
       };
     };
     /** @description Спецификация договора (Детализация списания лимитов подразделений) */
@@ -2479,8 +2378,7 @@ export interface components {
     };
     /**
      * @description Квартальный план/факт договора (Этап 4.3) — специалист вручную корректирует
-     *     planned_cost (ручная правка квартального плана), actual_cost пересчитывается
-     *     автоматически по платёжкам (см. TreasuryPayment.save()) и обычно не правится руками.
+     *     planned_cost, а actual_cost пересчитывается по платёжкам.
      */
     ContractQuarterlyFinance: {
       readonly id: number;
@@ -2617,6 +2515,7 @@ export interface components {
       deactivated_at?: string | null;
       readonly plan_amount: string;
       readonly paid_amount: string;
+      readonly remaining_amount: string;
       /** Format: date-time */
       readonly created_at: string;
       /** Format: date-time */
@@ -2661,6 +2560,10 @@ export interface components {
       description?: string | null;
       /** Действующий код */
       is_active?: boolean;
+    };
+    HistoryEventAuthor: {
+      readonly id: number;
+      readonly username: string;
     };
     /** @description Базовый плоский сериализатор для создания, изменения и поиска статей ЭКР */
     InternalEconomicClassifier: {
@@ -3039,10 +2942,10 @@ export interface components {
     PatchedChangeRequest: {
       readonly id?: number;
       /** Позиция плана */
-      plan_item?: number | null;
+      readonly plan_item?: number | null;
       readonly plan_item_num?: string;
       /** Вид заявки */
-      kind?: components["schemas"]["ChangeRequestKindEnum"];
+      readonly kind?: components["schemas"]["ChangeRequestKindEnum"];
       readonly kind_display?: string;
       /** Статус */
       readonly status?: components["schemas"]["ChangeRequestStatusEnum"];
@@ -3069,6 +2972,8 @@ export interface components {
       /** Format: date-time */
       readonly changed_at?: string;
       readonly portal_status?: string | null;
+      /** Подразделение заявителя */
+      readonly department?: number | null;
     };
     /** @description Единый зарегистрированный договор ГКСЭ (Шапка + Аналитика) */
     PatchedContract: {
@@ -3080,8 +2985,6 @@ export interface components {
        * Format: date
        */
       contract_date?: string | null;
-      plan_item?: number | null;
-      received_date?: string | null;
       /** Исполнитель/Поставщик */
       supplier?: number;
       readonly supplier_detail?: components["schemas"]["Supplier"];
@@ -3094,6 +2997,14 @@ export interface components {
       buyer?: number | null;
       /** Основной договор (для Доп. соглашений) */
       parent_contract?: number | null;
+      /** Пункт плана закупок */
+      plan_item?: number | null;
+      readonly plan_item_detail?: string;
+      /**
+       * Дата поступления в ООБФиЦ
+       * Format: date
+       */
+      received_date?: string | null;
       /** Регистрация в территориальном казначействе */
       is_registered_in_treasury?: boolean;
       /** Условия оплаты */
@@ -3105,7 +3016,7 @@ export interface components {
       planned_delivery_date?: string;
       /** Примечание / Дополнительная информация */
       notice?: string | null;
-      /** Пункт перечня плана основных средств */
+      /** Пункт перечня основных средств */
       fixed_assets_plan_item?: string | null;
       /**
        * Вид процедуры закупки (Пункт)
@@ -3125,11 +3036,13 @@ export interface components {
       readonly days_remaining?: number;
       readonly is_urgent_warning?: boolean;
       readonly quarterly_finance?: unknown[];
+      readonly payment_totals?: {
+        [key: string]: unknown;
+      };
     };
     /**
      * @description Квартальный план/факт договора (Этап 4.3) — специалист вручную корректирует
-     *     planned_cost (ручная правка квартального плана), actual_cost пересчитывается
-     *     автоматически по платёжкам (см. TreasuryPayment.save()) и обычно не правится руками.
+     *     planned_cost, а actual_cost пересчитывается по платёжкам.
      */
     PatchedContractQuarterlyFinance: {
       readonly id?: number;
@@ -3227,6 +3140,7 @@ export interface components {
       deactivated_at?: string | null;
       readonly plan_amount?: string;
       readonly paid_amount?: string;
+      readonly remaining_amount?: string;
       /** Format: date-time */
       readonly created_at?: string;
       /** Format: date-time */
@@ -3385,7 +3299,9 @@ export interface components {
       occurred_at?: string;
       /** Format: date-time */
       readonly created_at?: string;
+      /** Примечание */
       note?: string;
+      readonly user_detail?: components["schemas"]["HistoryEventAuthor"] | null;
     };
     PatchedPlanItemHistoryEventType: {
       readonly id?: number;
@@ -3521,6 +3437,8 @@ export interface components {
       readonly id?: number;
       /** Договор */
       contract?: number | null;
+      /** Позиция плана */
+      plan_item?: number | null;
       readonly quarter?: string;
       /**
        * Номер платежного поручения
@@ -3562,6 +3480,9 @@ export interface components {
        * @description Примечание
        */
       notice?: string | null;
+      readonly procurement_title?: string;
+      readonly plan_item_id?: string;
+      readonly plan_item_num?: string;
       /** Экономический код расходов (ЭКР) */
       internal_economic_class?: number | null;
       readonly internal_economic_class_detail?: components["schemas"]["InternalEconomicClassifier"];
@@ -3622,6 +3543,7 @@ export interface components {
       role?: components["schemas"]["RoleEnum"];
       readonly role_display?: string;
       buyer?: number | null;
+      department?: number | null;
       password?: string;
       /**
        * Дата регистрации
@@ -3666,7 +3588,7 @@ export interface components {
        * @description discriminator enum property added by openapi-typescript
        * @enum {string}
        */
-      kind: "PLAN_ITEM_CHANGE";
+      kind: "PLAN_ITEM_CHANGE" | "PLAN_ITEM_CREATION";
       by_article: components["schemas"]["PlanItemChangeForecastArticleLine"][];
       by_department: components["schemas"]["PlanItemChangeForecastDepartmentLine"][];
     };
@@ -3792,10 +3714,6 @@ export interface components {
       /** Format: decimal */
       committed_obligations: string;
     };
-    /**
-     * @description Cериализатор позиций ГПЗ для React-фронтенда.
-     *     Автоматически собирает корень, актуальную детальную информацию текст и финансовые лимиты.
-     */
     PlanItemFull: {
       readonly id: number;
       plan_purchase: number;
@@ -3805,6 +3723,7 @@ export interface components {
       is_public?: boolean;
       /** Активная позиция? */
       is_active?: boolean;
+      readonly is_pending_creation: boolean;
       /** Format: date-time */
       readonly created_at: string;
       /** Format: date-time */
@@ -3835,8 +3754,9 @@ export interface components {
       occurred_at?: string;
       /** Format: date-time */
       readonly created_at: string;
-      note: string;
-      readonly user_detail: { username: string } | null;
+      /** Примечание */
+      note?: string;
+      readonly user_detail: components["schemas"]["HistoryEventAuthor"] | null;
     };
     PlanItemHistoryEventType: {
       readonly id: number;
@@ -3847,15 +3767,8 @@ export interface components {
       /** Действующий вид события */
       is_active?: boolean;
     };
-    /**
-     * @description Канонический сериализатор позиций ГПЗ для собственного React-фронтенда.
-     *     Автоматически собирает плоский корень, активный текст и финансовые лимиты.
-     */
     PlanItemNewBudget: {
-      /**
-       * Год финансирования из бюджета
-       * Format: int64
-       */
+      /** Год финансирования из бюджета */
       year?: number;
       /**
        * Ориентировочная стоимость позиции ГПЗ
@@ -3874,15 +3787,9 @@ export interface components {
       department_code?: string | null;
       /** УНК заказчика позиции */
       unk?: string | null;
-      /**
-       * Код территориального казначейства
-       * Format: int64
-       */
+      /** Код территориального казначейства */
       tk_id?: number | null;
-      /**
-       * Код бюджета позиции плана
-       * Format: int64
-       */
+      /** Код бюджета позиции плана */
       budget_code?: number;
       /** Описание кода бюджета */
       budget_code_name?: string;
@@ -3946,6 +3853,10 @@ export interface components {
        */
       shared_inner_cost?: string;
     };
+    /**
+     * @description Канонический сериализатор позиций ГПЗ для собственного React-фронтенда.
+     *     Автоматически собирает плоский корень, активный текст и финансовые лимиты.
+     */
     PlanItemShort: {
       readonly id: number;
       /** Регистрационный номер позиции ГПЗ на goszakupki.by */
@@ -4151,7 +4062,8 @@ export interface components {
       rejection_reason: string;
     };
     /**
-     * @description * `ADMIN_MAIN` - Главный администратор
+     * @description * `DEPARTMENT_FINANCIER` - Финансист подразделения
+     *     * `ADMIN_MAIN` - Главный администратор
      *     * `MAIN_PURCHASER` - Главный закупщик
      *     * `PURCHASING_SPECIALIST` - Закупщик
      *     * `FINANCIER` - Финансист
@@ -4159,6 +4071,7 @@ export interface components {
      * @enum {string}
      */
     RoleEnum:
+      | "DEPARTMENT_FINANCIER"
       | "ADMIN_MAIN"
       | "MAIN_PURCHASER"
       | "PURCHASING_SPECIALIST"
@@ -4233,10 +4146,9 @@ export interface components {
       readonly id: number;
       /** Договор */
       contract?: number | null;
+      /** Позиция плана */
+      plan_item?: number | null;
       readonly quarter: string;
-      readonly procurement_title?: string | null;
-      readonly plan_item_id?: number | null;
-      readonly plan_item_num?: string | null;
       /**
        * Номер платежного поручения
        * @description Внутренний номер платежки из системы Клиент-ТК Минфина
@@ -4277,6 +4189,9 @@ export interface components {
        * @description Примечание
        */
       notice?: string | null;
+      readonly procurement_title: string;
+      readonly plan_item_id: string;
+      readonly plan_item_num: string;
       /** Экономический код расходов (ЭКР) */
       internal_economic_class?: number | null;
       readonly internal_economic_class_detail: components["schemas"]["InternalEconomicClassifier"];
@@ -4343,6 +4258,7 @@ export interface components {
       role: components["schemas"]["RoleEnum"];
       readonly role_display: string;
       buyer?: number | null;
+      department?: number | null;
       password?: string;
       /**
        * Дата регистрации
@@ -4958,6 +4874,7 @@ export interface operations {
       query?: {
         /**
          * @description * `PLAN_ITEM_CHANGE` - Изменение позиции плана
+         *     * `PLAN_ITEM_CREATION` - Новая позиция плана
          *     * `PLAN_ITEM_EXCLUSION` - Исключение позиции плана
          *     * `LIMIT_REDISTRIBUTION` - Перераспределение лимита
          *     * `BUDGET_LIMIT_CORRECTION` - Корректировка лимита (Казначейство)
@@ -4966,6 +4883,7 @@ export interface operations {
           | "BUDGET_LIMIT_CORRECTION"
           | "LIMIT_REDISTRIBUTION"
           | "PLAN_ITEM_CHANGE"
+          | "PLAN_ITEM_CREATION"
           | "PLAN_ITEM_EXCLUSION";
         /** @description Number of results to return per page. */
         limit?: number;
@@ -5003,7 +4921,7 @@ export interface operations {
       path?: never;
       cookie?: never;
     };
-    requestBody: {
+    requestBody?: {
       content: {
         "application/json": components["schemas"]["ChangeRequest"];
         "application/x-www-form-urlencoded": components["schemas"]["ChangeRequest"];
@@ -5053,7 +4971,7 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody: {
+    requestBody?: {
       content: {
         "application/json": components["schemas"]["ChangeRequest"];
         "application/x-www-form-urlencoded": components["schemas"]["ChangeRequest"];
@@ -5491,7 +5409,7 @@ export interface operations {
         /** @description A search term. */
         search?: string;
         supplier?: number;
-        /** @description Год позиции спецификации договора (ContractItem.year) */
+        /** @description Год договора */
         year?: number;
       };
       header?: never;
@@ -7018,6 +6936,7 @@ export interface operations {
         /** @description Дата платежа по (включительно) */
         payment_date_before?: string;
         payment_year?: number;
+        plan_item?: number;
         /**
          * @description * `Q1` - I Квартал
          *     * `Q2` - II Квартал

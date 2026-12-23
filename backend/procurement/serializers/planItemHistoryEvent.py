@@ -9,14 +9,17 @@ class PlanItemHistoryEventTypeSerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'order', 'is_active']
 
 
+class HistoryEventAuthorSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    username = serializers.SerializerMethodField()
+
+    def get_username(self, user) -> str:
+        return user.get_full_name() or user.username
+
+
 class PlanItemHistoryEventSerializer(serializers.ModelSerializer):
     event_type_detail = PlanItemHistoryEventTypeSerializer(source='event_type', read_only=True)
-    user_detail = serializers.SerializerMethodField()
-
-    def get_user_detail(self, obj):
-        if not obj.user_id:
-            return None
-        return {'username': obj.user.get_full_name() or obj.user.username}
+    user_detail = HistoryEventAuthorSerializer(source='user', read_only=True, allow_null=True)
 
     def create(self, validated_data):
         request = self.context.get('request')

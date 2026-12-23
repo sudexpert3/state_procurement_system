@@ -3,7 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from core.choices import UserRoleType
-from procurement.models import Buyer
+from procurement.models import Buyer, Department
 
 User = get_user_model()
 
@@ -23,6 +23,10 @@ class UserSerializer(serializers.ModelSerializer):
     buyer = serializers.PrimaryKeyRelatedField(
         source='profile.buyer', queryset=Buyer.objects.all(), allow_null=True, required=False,
     )
+    department = serializers.PrimaryKeyRelatedField(
+        source='profile.department', queryset=Department.objects.all(),
+        allow_null=True, required=False,
+    )
     # Пароль — только при создании/смене; никогда не отдаётся обратно.
     password = serializers.CharField(write_only=True, required=False, validators=[validate_password])
 
@@ -30,7 +34,7 @@ class UserSerializer(serializers.ModelSerializer):
         model = User
         fields = [
             'id', 'username', 'first_name', 'last_name', 'email', 'is_active',
-            'role', 'role_display', 'buyer', 'password', 'date_joined', 'last_login',
+            'role', 'role_display', 'buyer', 'department', 'password', 'date_joined', 'last_login',
         ]
         read_only_fields = ['date_joined', 'last_login']
 
@@ -49,6 +53,15 @@ class UserSerializer(serializers.ModelSerializer):
         # закэшированный объект с дефолтной ролью/без закупщика (найдено тестом).
         self._apply_profile_data(user.profile, profile_data)
         return user
+
+    def validate(self, attrs):
+        profile = getattr(self.instance, 'profile', None)
+        values = attrs.get('profile', {})
+        role = values.get('role', getattr(profile, 'role', None))
+        department = values.get('department', getattr(profile, 'department', None))
+        if role == UserRoleType.DEPARTMENT_FINANCIER and department is None:
+            raise serializers.ValidationError({'department': 'Укажите подразделение финансиста.'})
+        return attrs
 
     def update(self, instance, validated_data):
         profile_data = validated_data.pop('profile', {})

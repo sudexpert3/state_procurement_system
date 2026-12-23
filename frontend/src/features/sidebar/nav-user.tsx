@@ -1,15 +1,13 @@
 import { ChevronsUpDownIcon, LogOutIcon } from "lucide-react";
-import { useNavigate } from "react-router";
 
 import { useCurrentUser } from "@/services/auth";
-import { clearTokens } from "@/shared/api/auth-tokens";
+import { endSession } from "@/shared/api/auth-tokens";
 import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   useSidebar,
 } from "@/shared/components/ui/sidebar";
-import { ROUTES } from "@/shared/model/routes";
 
 import { Avatar, AvatarFallback } from "../../shared/components/ui/avatar";
 import {
@@ -23,7 +21,6 @@ import {
 
 export function NavUser() {
   const { isMobile } = useSidebar();
-  const navigate = useNavigate();
   const { data: currentUser } = useCurrentUser();
 
   // Подпись пользователя — фамилия + инициал имени ("Иванов И."), если
@@ -39,11 +36,6 @@ export function NavUser() {
       (
         currentUser?.last_name?.[0] ?? currentUser?.username?.[0]
       )?.toUpperCase() ?? "?",
-  };
-
-  const logout = () => {
-    clearTokens();
-    navigate(ROUTES.LOGIN);
   };
 
   return (
@@ -85,7 +77,7 @@ export function NavUser() {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={logout}>
+            <DropdownMenuItem onClick={endSession}>
               <LogOutIcon />
               Выйти
             </DropdownMenuItem>

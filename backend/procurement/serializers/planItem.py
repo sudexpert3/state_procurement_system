@@ -1,7 +1,7 @@
 from decimal import Decimal
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
-from core.choices import PlanItemStatus
+from core.choices import ChangeRequestKind, ChangeRequestStatus, PlanItemStatus
 from procurement.models import PlanItem, PlanShare, ContractItem
 from .budgetCosts import BudgetCostsForItemSerializer, CostDetailResponseSchema, BudgetCostsForShortItemSerializer
 from .planShare import PlanShareSerializer
@@ -201,6 +201,7 @@ class PlanItemShortSerializer(serializers.ModelSerializer):
 
 
 class PlanItemFullSerializer(serializers.ModelSerializer):
+    is_pending_creation = serializers.SerializerMethodField()
     """
     Cериализатор позиций ГПЗ для React-фронтенда.
     Автоматически собирает корень, актуальную детальную информацию текст и финансовые лимиты.
@@ -222,18 +223,30 @@ class PlanItemFullSerializer(serializers.ModelSerializer):
     class Meta:
         model = PlanItem
         fields = [
-            'id', 'plan_purchase', 'num', 'is_public', 'is_active', 'created_at', 'updated_at',
+            'id', 'plan_purchase', 'num', 'is_public', 'is_active', 'is_pending_creation',
+            'created_at', 'updated_at',
             'title', 'okrb', 'okrb_title', 'type', 'val_unit', 'val_amount', 'procedure_months', 'is_by_organizator',
             'buyer_detail', 'beneficiary_departments', 'aggregated_cost', 'economic_details',
         ]
 
     def _get_active_detail(self, obj):
         if not obj.is_active:
+            if self.get_is_pending_creation(obj):
+                return obj.details.filter(change_request__kind=ChangeRequestKind.PLAN_ITEM_CREATION).first()
             archived = obj.archived_plan_details_prefetched
             return archived[0] if archived else None
         if not hasattr(obj, '_cached_active_detail'):
             obj._cached_active_detail = obj.details.filter(status=PlanItemStatus.ACTIVE).first()
         return obj._cached_active_detail
+
+    def get_is_pending_creation(self, obj) -> bool:
+        if obj.is_active:
+            return False
+        if not hasattr(obj, '_is_pending_creation'):
+            obj._is_pending_creation = obj.change_requests.filter(
+                kind=ChangeRequestKind.PLAN_ITEM_CREATION,
+            ).exclude(status=ChangeRequestStatus.APPROVED).exists()
+        return obj._is_pending_creation
 
     def _get_budget_costs(self, obj):
         if not obj.is_active:

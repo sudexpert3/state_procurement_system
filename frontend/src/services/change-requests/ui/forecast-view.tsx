@@ -168,6 +168,7 @@ type Props = {
 export const ForecastView = ({ kind, data }: Props) => {
   switch (kind) {
     case "PLAN_ITEM_CHANGE":
+    case "PLAN_ITEM_CREATION":
       return <PlanItemChangeForecast data={data as ForecastPlanItemChange} />;
     case "PLAN_ITEM_EXCLUSION":
       return (

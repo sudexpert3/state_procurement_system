@@ -71,11 +71,16 @@ export type DepartmentLimitsFiltersValue = {
 };
 
 type Props = {
+  readOnly?: boolean;
   value: DepartmentLimitsFiltersValue;
   onChange: (value: DepartmentLimitsFiltersValue) => void;
 };
 
-export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
+export const DepartmentLimitsFilters = ({
+  value,
+  onChange,
+  readOnly,
+}: Props) => {
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
 
   const functionalCodeQuery = rqClient.useQuery(
@@ -246,28 +251,30 @@ export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
       </div>
 
       <div className="flex flex-wrap items-center gap-4">
-        <Combobox
-          items={departments}
-          value={department}
-          onValueChange={(v) => patch({ departmentId: v?.id ?? null })}
-          itemToStringLabel={(d) => d?.short_name ?? ""}
-          itemToStringValue={(d) => (d ? String(d.id) : "")}>
-          <ComboboxInput
-            placeholder="Подразделение: все..."
-            showClear
-            className="w-56 bg-white"
-          />
-          <ComboboxContent portalContainer={portalContainerRef}>
-            <ComboboxEmpty>Подразделение не найдено</ComboboxEmpty>
-            <ComboboxList>
-              {(d) => (
-                <ComboboxItem key={d.id} value={d}>
-                  {d.short_name}
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-          </ComboboxContent>
-        </Combobox>
+        {!readOnly && (
+          <Combobox
+            items={departments}
+            value={department}
+            onValueChange={(v) => patch({ departmentId: v?.id ?? null })}
+            itemToStringLabel={(d) => d?.short_name ?? ""}
+            itemToStringValue={(d) => (d ? String(d.id) : "")}>
+            <ComboboxInput
+              placeholder="Подразделение: все..."
+              showClear
+              className="w-56 bg-white"
+            />
+            <ComboboxContent portalContainer={portalContainerRef}>
+              <ComboboxEmpty>Подразделение не найдено</ComboboxEmpty>
+              <ComboboxList>
+                {(d) => (
+                  <ComboboxItem key={d.id} value={d}>
+                    {d.short_name}
+                  </ComboboxItem>
+                )}
+              </ComboboxList>
+            </ComboboxContent>
+          </Combobox>
+        )}
 
         <Combobox
           items={internalCodeLeaves}
@@ -296,22 +303,24 @@ export const DepartmentLimitsFilters = ({ value, onChange }: Props) => {
       </div>
 
       <div className="flex flex-wrap items-center gap-4">
-        <Select
-          value={value.status}
-          onValueChange={(v) => patch({ status: v as StatusFilterValue })}>
-          <SelectTrigger className="w-44 bg-white">
-            <SelectValue placeholder="Статус..." />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            <SelectGroup>
-              {STATUS_FILTER_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        {!readOnly && (
+          <Select
+            value={value.status}
+            onValueChange={(v) => patch({ status: v as StatusFilterValue })}>
+            <SelectTrigger className="w-44 bg-white">
+              <SelectValue placeholder="Статус..." />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectGroup>
+                {STATUS_FILTER_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        )}
 
         <Combobox
           items={elementOptions}

@@ -1,10 +1,5 @@
-import {
-  clearTokens,
-  getAccessToken,
-  refreshAccessToken,
-} from "@/shared/api/auth-tokens";
+import { fetchWithSession } from "@/shared/api/auth-tokens";
 import { ENV } from "@/shared/model/env";
-import { ROUTES } from "@/shared/model/routes";
 
 /**
  * fetch с Bearer-токеном для эндпоинтов, которые drf-spectacular не смог описать
@@ -16,29 +11,16 @@ export const authorizedFetch = async <T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> => {
-  const doFetch = (token: string | null) =>
-    fetch(`${ENV.API_BASE_URL}${path}`, {
-      ...init,
-      headers: {
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...init?.headers,
-      },
-    });
-
-  let response = await doFetch(getAccessToken());
-
-  // Этот модуль не проходит через openapi-fetch-middleware в instance.ts —
-  // рефреш на 401 приходится повторять здесь тем же приёмом (см. auth-tokens.ts).
-  if (response.status === 401) {
-    const newAccessToken = await refreshAccessToken();
-    if (newAccessToken) {
-      response = await doFetch(newAccessToken);
-    } else {
-      clearTokens();
-      window.location.assign(ROUTES.LOGIN);
-    }
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
   }
+  const response = await fetchWithSession(
+    new Request(new URL(`${ENV.API_BASE_URL}${path}`, window.location.href), {
+      ...init,
+      headers,
+    }),
+  );
 
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;

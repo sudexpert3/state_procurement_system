@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { PlusIcon } from "lucide-react";
 import { useSearchParams } from "react-router";
 
+import { useCurrentUser } from "@/services/auth";
 import { rqClient } from "@/shared/api/instance";
 import { DataTable } from "@/shared/components/data-table/data-table";
 import { DataTablePagination } from "@/shared/components/data-table/data-table-pagination";
@@ -41,6 +42,8 @@ import { OverspendBanner } from "./overspend-banner";
 const FULL_LIST_LIMIT = 10000;
 
 const DepartmentLimitsPage = () => {
+  const { data: user } = useCurrentUser();
+  const readOnly = user?.role === "DEPARTMENT_FINANCIER";
   const { limit, offset, pagination, onPaginationChange } =
     useServerPagination();
 
@@ -52,7 +55,9 @@ const DepartmentLimitsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [storedFilters, setStoredFilters] =
     useLocalStorageState<DepartmentLimitsFiltersValue>(
-      "department-limits:filters",
+      readOnly
+        ? `department-limits:filters:${user.id}`
+        : "department-limits:filters",
       {
         year: new Date().getFullYear(),
         functionalClassId: null,
@@ -126,6 +131,11 @@ const DepartmentLimitsPage = () => {
     });
   };
 
+  if (readOnly) {
+    filters.departmentId = user.department ?? null;
+    filters.status = "ACTIVE";
+  }
+
   const apiFilters = {
     year: filters.year,
     ...(filters.status !== "all" && { status: filters.status }),
@@ -153,7 +163,7 @@ const DepartmentLimitsPage = () => {
   );
   const invalidate = useInvalidateDepartmentLimits();
 
-  const overspendQuery = useOverspendSummary(filters.year);
+  const overspendQuery = useOverspendSummary(filters.year, !readOnly);
 
   const { handleDelete, deletingId } = useDepartmentLimitDelete(invalidate);
 
@@ -173,25 +183,33 @@ const DepartmentLimitsPage = () => {
   }, []);
 
   const columns = useMemo(
-    () => createColumns(handleEdit, handleDelete, deletingId),
-    [handleEdit, handleDelete, deletingId],
+    () =>
+      createColumns(handleEdit, handleDelete, deletingId).filter(
+        (column) => !readOnly || column.id !== "actions",
+      ),
+    [handleEdit, handleDelete, deletingId, readOnly],
   );
 
   return (
     <Card className="max-w-full flex-1 gap-2 bg-transparent ring-0">
       <CardHeader>
-        <CardTitle>Распределение лимитов</CardTitle>
-        <CardAction>
-          <Button onClick={handleAdd}>
-            <PlusIcon size={16} />
-            Добавить
-          </Button>
-        </CardAction>
+        <CardTitle>
+          {readOnly ? "Лимиты подразделения" : "Распределение лимитов"}
+        </CardTitle>
+        {!readOnly && (
+          <CardAction>
+            <Button onClick={handleAdd}>
+              <PlusIcon size={16} />
+              Добавить
+            </Button>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col gap-4">
         <DepartmentLimitsFilters
           value={filters}
           onChange={handleFiltersChange}
+          readOnly={readOnly}
         />
 
         {overspendQuery.data?.length ? (

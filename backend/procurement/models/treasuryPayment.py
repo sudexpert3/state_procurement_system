@@ -35,6 +35,10 @@ class KindOfPayment(models.Model):
 
 
 class TreasuryPayment(models.Model):
+    plan_item = models.ForeignKey(
+        'PlanItem', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='direct_payments', verbose_name="Позиция плана",
+    )
     """Фактические оплаты по договору (Платежные поручения казначейства)"""
     contract = models.ForeignKey(Contract, on_delete=models.PROTECT, related_name='treasury_payments',
                                  verbose_name="Договор", null=True, blank=True)

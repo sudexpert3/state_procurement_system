@@ -4,7 +4,8 @@ from django.db import transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.generics import get_object_or_404
-from rest_framework.permissions import AllowAny
+
+from procurement.access import ProcurementAccess
 from rest_framework.response import Response
 
 from api.api import GoszakupkiAPI
@@ -16,7 +17,7 @@ logger = logging.getLogger('goszakupki')
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([ProcurementAccess])
 def get_data_gpz(request, purchase_id):
     page = request.query_params.get('page', 1)
     try:
@@ -63,7 +64,7 @@ def get_data_gpz(request, purchase_id):
     return Response(data=data, status=status.HTTP_200_OK)
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([ProcurementAccess])
 def get_purchases_view(request):
     client = GoszakupkiAPI()
 
@@ -117,7 +118,7 @@ def get_purchases_view(request):
 
 
 @api_view(['GET'])
-@permission_classes([AllowAny])
+@permission_classes([ProcurementAccess])
 def get_purchases_items(request, purchase_id):
     """
     Каскадный импорт детальных спецификаций ГПЗ с автоматической фиксацией в БД.

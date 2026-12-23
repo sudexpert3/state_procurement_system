@@ -35,6 +35,7 @@ from procurement.models import (
     ChangeRequest, PlanShare, BudgetCosts, ContractItem, BudgetQuarterlyLimit,
     ArticleQuarterlyAllocation,
 )
+from procurement.services.goszakupki_push import _build_item_payload
 
 
 def _clone(instance, **overrides):
@@ -60,12 +61,22 @@ def _ensure_no_open_request(plan_item):
         raise ValidationError('У этой позиции плана уже есть открытая заявка на изменение.')
 
 
-def create_change_request(plan_item, kind, reason=''):
+PLAN_DRAFT_KINDS = {ChangeRequestKind.PLAN_ITEM_CHANGE, ChangeRequestKind.PLAN_ITEM_CREATION}
+
+
+@transaction.atomic
+def create_change_request(plan_item, kind, reason='', applicant=None, department_id=None):
     if kind == ChangeRequestKind.BUDGET_LIMIT_CORRECTION:
         raise ValidationError('Для корректировки лимита от Казначейства используйте create_budget_limit_correction().')
     if kind == ChangeRequestKind.LIMIT_REDISTRIBUTION:
         raise ValidationError('Для перераспределения лимита используйте create_redistribution().')
-    if kind == ChangeRequestKind.PLAN_ITEM_CHANGE and not plan_item.is_public and '-INTERNAL-' in (plan_item.num or ''):
+    if kind == ChangeRequestKind.PLAN_ITEM_CREATION:
+        raise ValidationError('Создайте новую позицию через форму создания.')
+    plan_item = type(plan_item).objects.select_for_update().get(pk=plan_item.pk)
+    if (
+        kind == ChangeRequestKind.PLAN_ITEM_CHANGE and department_id is None
+        and not plan_item.is_public and '-INTERNAL-' in (plan_item.num or '')
+    ):
         raise ValidationError('Внутреннюю позицию можно редактировать напрямую.')
 
     _ensure_no_open_request(plan_item)
@@ -79,10 +90,12 @@ def create_change_request(plan_item, kind, reason=''):
             return ChangeRequest.objects.create(
                 plan_item=plan_item, kind=kind, reason=reason,
                 status=ChangeRequestStatus.ON_REVIEW, submitted_at=timezone.now(),
+                applicant=applicant, department_id=department_id,
             )
 
         change_request = ChangeRequest.objects.create(
             plan_item=plan_item, kind=kind, reason=reason, status=ChangeRequestStatus.DRAFT,
+            applicant=applicant, department_id=department_id,
         )
         _clone_plan_item_change_draft(plan_item, change_request)
         return change_request
@@ -96,7 +109,7 @@ def _clone_plan_item_change_draft(plan_item, change_request):
     new_detail = _clone(detail, status=PlanItemStatus.DRAFT, change_request=change_request)
     new_detail.beneficiary_departments.set(detail.beneficiary_departments.all())
 
-    for bc in plan_item.budget_costs.filter(status=PlanItemStatus.ACTIVE):
+    for bc in plan_item.budget_costs.filter(status=PlanItemStatus.ACTIVE).order_by('year', 'pk'):
         new_bc = _clone(bc, status=PlanItemStatus.DRAFT, change_request=change_request)
         for ps in bc.plan_shares.filter(status=PlanItemStatus.ACTIVE):
             _clone(ps, status=PlanItemStatus.DRAFT, budget_cost=new_bc, change_request=change_request)
@@ -187,6 +200,7 @@ def create_budget_limit_correction(lines, reason=''):
     return change_request
 
 
+@transaction.atomic
 def delete_draft(change_request):
     """Удаление черновика заявки (решение пользователя 2026-11-20: специалист должен иметь
     возможность удалить заявку, которую начал готовить и передумал, не дожидаясь отклонения).
@@ -202,6 +216,7 @@ def delete_draft(change_request):
     дочерние строки явно и в порядке, учитывающем зависимости между ними (BudgetQuarterlyLimit
     ссылается на PlanShare и BudgetCosts, PlanShare — на BudgetCosts), и только потом саму
     заявку."""
+    change_request.refresh_from_db(from_queryset=ChangeRequest.objects.select_for_update())
     if change_request.status != ChangeRequestStatus.DRAFT:
         raise ValidationError('Удалить можно только заявку в статусе "Черновик".')
 
@@ -211,17 +226,22 @@ def delete_draft(change_request):
         change_request.draft_budget_costs.all().delete()
         change_request.draft_details.all().delete()
         change_request.draft_article_allocations.all().delete()
+        item = change_request.plan_item if change_request.kind == ChangeRequestKind.PLAN_ITEM_CREATION else None
         change_request.delete()
+        if item is not None:
+            item.delete()
 
 
+@transaction.atomic
 def submit(change_request):
     """DRAFT -> ON_REVIEW. Для EXCLUSION заявка создаётся уже в ON_REVIEW — submit() для неё
     не вызывается (нет промежуточного черновика, который можно было бы ещё раз отправить)."""
+    change_request.refresh_from_db(from_queryset=ChangeRequest.objects.select_for_update())
     if change_request.status != ChangeRequestStatus.DRAFT:
         raise ValidationError('Отправить на проверку можно только заявку в статусе "Черновик".')
 
     with transaction.atomic():
-        if change_request.kind == ChangeRequestKind.PLAN_ITEM_CHANGE:
+        if change_request.kind in PLAN_DRAFT_KINDS:
             change_request.draft_details.update(status=PlanItemStatus.DRAFT_ON_REVIEW)
             change_request.draft_budget_costs.update(status=PlanItemStatus.DRAFT_ON_REVIEW)
             change_request.draft_plan_shares.update(status=PlanItemStatus.DRAFT_ON_REVIEW)
@@ -237,14 +257,16 @@ def submit(change_request):
     return change_request
 
 
+@transaction.atomic
 def reject(change_request, rejection_reason):
+    change_request.refresh_from_db(from_queryset=ChangeRequest.objects.select_for_update())
     if change_request.status != ChangeRequestStatus.ON_REVIEW:
         raise ValidationError('Отклонить можно только заявку, отправленную на проверку.')
     if not rejection_reason.strip():
         raise ValidationError('Причина отклонения обязательна.')
 
     with transaction.atomic():
-        if change_request.kind == ChangeRequestKind.PLAN_ITEM_CHANGE:
+        if change_request.kind in PLAN_DRAFT_KINDS:
             # Не удаляем — отклонённый черновик остаётся как есть, это часть истории.
             change_request.draft_details.update(status=PlanItemStatus.DRAFT_REJECTED)
             change_request.draft_budget_costs.update(status=PlanItemStatus.DRAFT_REJECTED)
@@ -262,7 +284,9 @@ def reject(change_request, rejection_reason):
     return change_request
 
 
+@transaction.atomic
 def approve(change_request):
+    change_request.refresh_from_db(from_queryset=ChangeRequest.objects.select_for_update())
     if change_request.status != ChangeRequestStatus.ON_REVIEW:
         raise ValidationError('Одобрить можно только заявку, отправленную на проверку.')
 
@@ -273,9 +297,11 @@ def approve(change_request):
             _approve_quarterly_limits(change_request)
         elif change_request.kind == ChangeRequestKind.BUDGET_LIMIT_CORRECTION:
             _approve_article_allocations(change_request)
-        elif change_request.plan_item.is_public and change_request.plan_item.details.filter(
-            status=PlanItemStatus.ACTIVE, purchases_item_id__isnull=False,
-        ).exists():
+        elif change_request.kind == ChangeRequestKind.PLAN_ITEM_CREATION:
+            _approve_plan_item_change(change_request)
+            change_request.plan_item.is_active = True
+            change_request.plan_item.save(update_fields=['is_active', 'updated_at'])
+        elif _requires_portal_update(change_request):
             change_request.draft_details.update(status=PlanItemStatus.DRAFT_APPROVED)
             change_request.draft_budget_costs.update(status=PlanItemStatus.DRAFT_APPROVED)
             change_request.draft_plan_shares.update(status=PlanItemStatus.DRAFT_APPROVED)
@@ -287,6 +313,22 @@ def approve(change_request):
         change_request.save(update_fields=['status', 'reviewed_at', 'changed_at'])
 
     return change_request
+
+
+def _requires_portal_update(change_request):
+    item = change_request.plan_item
+    if not item.is_public:
+        return False
+    active_detail = item.details.filter(
+        status=PlanItemStatus.ACTIVE, purchases_item_id__isnull=False,
+    ).first()
+    if active_detail is None:
+        return False
+    if change_request.department_id is None:
+        return True
+    draft_detail = change_request.draft_details.get()
+    draft_financing = change_request.draft_budget_costs.order_by('year', 'pk')
+    return _build_item_payload(active_detail) != _build_item_payload(draft_detail, draft_financing)
 
 
 def _approve_exclusion(change_request):

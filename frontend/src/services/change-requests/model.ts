@@ -2,6 +2,7 @@ import type { ChangeRequestKind, ChangeRequestStatus } from "./types";
 
 export const CHANGE_REQUEST_KIND_LABELS: Record<ChangeRequestKind, string> = {
   PLAN_ITEM_CHANGE: "Изменение позиции плана",
+  PLAN_ITEM_CREATION: "Новая позиция плана",
   PLAN_ITEM_EXCLUSION: "Исключение позиции плана",
   LIMIT_REDISTRIBUTION: "Перераспределение лимита",
   BUDGET_LIMIT_CORRECTION: "Корректировка лимита (Казначейство)",

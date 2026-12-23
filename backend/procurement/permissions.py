@@ -1,27 +1,10 @@
-"""
-Централизованная карта "кто что может" по ролям (core.choices.UserRoleType).
-
-Роли и правила видимости ещё будут меняться (решение пользователя, Этап 7, 2026-11-14) —
-поэтому вся логика собрана в ОДНОМ месте, а не размазана по permission_classes каждого
-вьюсета. Чтобы поменять правило в будущем — правим CAPABILITIES здесь, а не ищем по всему
-проекту.
-
-На момент 2026-11-14 реально используется только 'manage_users' — остальные ~20 вьюсетов
-(позиции плана, договоры, платежи, отчёты и т.д.) по решению пользователя остаются AllowAny
-в этом проходе (см. REST_FRAMEWORK.DEFAULT_PERMISSION_CLASSES в core/settings.py).
-Расширение этой карты под каждый из них — отдельный следующий шаг, использующий тот же
-has_capability().
-"""
+"""Полномочия ролей. Доступ к отдельным объектам определяется в procurement.access."""
 from rest_framework.permissions import BasePermission
 
 from core.choices import UserRoleType
 
 CAPABILITIES = {
     'manage_users': {UserRoleType.ADMIN_MAIN},
-    # Решение пользователя (2026-11-18): редактирование реестра договоров — только
-    # главный администратор и финансист (см. UserRoleType.FINANCIER — договоры прямо
-    # названы в описании роли). Остальные роли (закупщики, руководитель) продолжают видеть
-    # договоры через общий AllowAny на чтение (см. ContractViewSet.get_permissions()).
     'edit_contracts': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
     # Решение пользователя (2026-11-20): корректировка общих лимитов из файла fin_YYYY.xlsb
     # (страница "Общие деньги") — только главный администратор и финансист (см.
@@ -32,11 +15,9 @@ CAPABILITIES = {
     # правится напрямую, без согласования — т.к. и так доступно только финансисту/админу
     # (см. UserRoleType.FINANCIER — "осуществляет корректировку лимитов... руками").
     'department_limits': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
-    # Решение пользователя (2026-11-27): правка/удаление событий «Истории реализации» пункта
-    # плана — только финансист/админ; создание (закупщик добавляет события по кнопкам) —
-    # AllowAny, как и остальной API (см. PlanItemHistoryEventViewSet.get_permissions()).
     'plan_item_history_manage': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
     'edit_plan_data': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
+    'review_plan_requests': {UserRoleType.ADMIN_MAIN, UserRoleType.FINANCIER},
     'send_plan_to_portal': {UserRoleType.ADMIN_MAIN, UserRoleType.MAIN_PURCHASER},
 }
 

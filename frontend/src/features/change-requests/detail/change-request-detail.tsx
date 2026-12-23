@@ -1,5 +1,7 @@
 import type { ChangeRequest } from "@/services/change-requests";
 
+import { href, Link } from "react-router";
+
 import {
   CHANGE_REQUEST_KIND_LABELS,
   ChangeRequestActions,
@@ -13,6 +15,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/shared/components/ui/drawer";
+import { ROUTES } from "@/shared/model/routes";
 
 type Props = {
   item: ChangeRequest | null;
@@ -33,6 +36,14 @@ export const ChangeRequestDetail = ({ item, onClose }: Props) => (
 
       {item && (
         <div className="flex-1 overflow-y-auto px-4 py-2">
+          {item.plan_item != null && (
+            <Button asChild variant="link" className="mb-2 px-0">
+              <Link
+                to={`${href(ROUTES.PLAN_ITEM, { id: String(item.plan_item) })}?tab=change-request`}>
+                Открыть позицию плана
+              </Link>
+            </Button>
+          )}
           <ChangeRequestActions item={item} onDeleted={onClose} />
         </div>
       )}

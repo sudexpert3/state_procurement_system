@@ -12,6 +12,7 @@ export const ROLE_LABELS: Record<ApiSchemas["RoleEnum"], string> = {
   MAIN_PURCHASER: "Главный закупщик",
   PURCHASING_SPECIALIST: "Закупщик",
   FINANCIER: "Финансист",
+  DEPARTMENT_FINANCIER: "Финансист подразделения",
   HEAD: "Главный руководитель",
 };
 
@@ -26,4 +27,5 @@ export const ROLE_OPTIONS = Object.entries(ROLE_LABELS).map(
 export const ROLES_WITH_BUYER: ApiSchemas["RoleEnum"][] = [
   "MAIN_PURCHASER",
   "PURCHASING_SPECIALIST",
+  "DEPARTMENT_FINANCIER",
 ];

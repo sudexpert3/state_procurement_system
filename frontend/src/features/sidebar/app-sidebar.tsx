@@ -13,7 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 
-import { useCurrentUser } from "@/services/auth";
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
 import { Separator } from "@/shared/components/ui/separator";
 import {
   Sidebar,
@@ -142,10 +142,20 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { data: currentUser } = useCurrentUser();
   const isAdmin = currentUser?.role === "ADMIN_MAIN";
   const canManageLimits = isAdmin || currentUser?.role === "FINANCIER";
+  const canViewDepartmentLimits = currentUser?.role === "DEPARTMENT_FINANCIER";
 
   const navMain = [
-    ...baseNavMain,
+    ...baseNavMain.filter((item) => {
+      if (item.title === "Отчёты")
+        return !hasScopedProcurementAccess(currentUser);
+      if (item.url === ROUTES.CHANGE_REQUESTS)
+        return currentUser?.role !== "PURCHASING_SPECIALIST";
+      return true;
+    }),
     ...(canManageLimits ? [departmentLimitsNavItem] : []),
+    ...(canViewDepartmentLimits
+      ? [{ ...departmentLimitsNavItem, title: "Лимиты подразделения" }]
+      : []),
     ...(isAdmin ? [usersNavItem] : []),
   ];
 

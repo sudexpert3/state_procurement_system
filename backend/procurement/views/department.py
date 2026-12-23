@@ -1,5 +1,5 @@
 from rest_framework import viewsets, filters
-from rest_framework.permissions import AllowAny
+
 from django_filters.rest_framework import DjangoFilterBackend
 
 from procurement.models.department import Department
@@ -12,7 +12,6 @@ class DepartmentViewSet(viewsets.ModelViewSet):
     Поддерживает плоский вывод, сквозной текстовый поиск и древовидную сборку структуры.
     """
     queryset = Department.objects.filter(is_active=True).select_related('parent')
-    permission_classes = [AllowAny]  # Временный режим локальной отладки без авторизации
     filter_backends = [DjangoFilterBackend, filters.SearchFilter]
     pagination_class = None
     search_fields = ['short_name', 'full_name']

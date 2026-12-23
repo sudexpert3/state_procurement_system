@@ -8,6 +8,7 @@ import { format } from "date-fns";
 import { PlusIcon } from "lucide-react";
 import { useSearchParams } from "react-router";
 
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
 import { PaymentForm } from "@/services/payments";
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
@@ -83,6 +84,8 @@ const getDefaultStoredFilters = (): StoredPaymentsFilters => ({
 });
 
 const PaymentsPage = () => {
+  const { data: user } = useCurrentUser();
+  const readOnly = hasScopedProcurementAccess(user);
   const [searchParams, setSearchParams] = useSearchParams();
   const { limit, offset, pagination, onPaginationChange } =
     useServerPagination();
@@ -353,8 +356,11 @@ const PaymentsPage = () => {
   }, []);
 
   const columns = useMemo(
-    () => createColumns(handleEdit, handleDelete, deletingId),
-    [handleEdit, handleDelete, deletingId],
+    () =>
+      createColumns(handleEdit, handleDelete, deletingId).filter(
+        (column) => !readOnly || column.id !== "actions",
+      ),
+    [handleEdit, handleDelete, deletingId, readOnly],
   );
 
   return (
@@ -364,12 +370,14 @@ const PaymentsPage = () => {
         <CardDescription>
           Платёжные поручения: по договорам и свободные платежи по статьям
         </CardDescription>
-        <CardAction>
-          <Button onClick={handleAdd}>
-            <PlusIcon size={16} />
-            Новый платёж
-          </Button>
-        </CardAction>
+        {!readOnly && (
+          <CardAction>
+            <Button onClick={handleAdd}>
+              <PlusIcon size={16} />
+              Новый платёж
+            </Button>
+          </CardAction>
+        )}
       </CardHeader>
       <CardContent className="@container/payments flex min-h-0 flex-1 flex-col">
         <DataTable

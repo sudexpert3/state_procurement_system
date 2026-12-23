@@ -8,8 +8,12 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema, PolymorphicProxySerializer
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.parsers import MultiPartParser
-from rest_framework.permissions import AllowAny
+
+from procurement.access import (
+    ProcurementAccess, ScopedProcurementQueryset, department_positions, restricted_profile,
+)
 from rest_framework.response import Response
 
 from core.choices import ChangeRequestKind
@@ -36,6 +40,7 @@ _FORECAST_RESPONSE = PolymorphicProxySerializer(
     resource_type_field_name='kind',
     serializers={
         ChangeRequestKind.PLAN_ITEM_CHANGE.value: PlanItemChangeForecastSerializer,
+        ChangeRequestKind.PLAN_ITEM_CREATION.value: PlanItemChangeForecastSerializer,
         ChangeRequestKind.PLAN_ITEM_EXCLUSION.value: PlanItemExclusionForecastSerializer,
         ChangeRequestKind.LIMIT_REDISTRIBUTION.value: RedistributionForecastSerializer,
         ChangeRequestKind.BUDGET_LIMIT_CORRECTION.value: BudgetLimitCorrectionForecastSerializer,
@@ -43,7 +48,7 @@ _FORECAST_RESPONSE = PolymorphicProxySerializer(
 )
 
 
-class ChangeRequestViewSet(viewsets.ModelViewSet):
+class ChangeRequestViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
     """
     Общий движок одобрения изменений (Этап 2) — заявки на изменение/исключение позиции
     плана (и в будущем, Этап 3.4 — на корректировку лимита от Казначейства) проходят через
@@ -56,11 +61,6 @@ class ChangeRequestViewSet(viewsets.ModelViewSet):
     POST   /change_requests/{id}/reject/   — отклонить (body: rejection_reason)
     GET    /change_requests/{id}/forecast/ — прогноз последствий (read-only)
 
-    Импорт корректировки лимитов (budget_limit_correction_preview/budget_limit_correction) —
-    единственная пара действий этого вьюсета с реальным ограничением доступа (решение
-    пользователя 2026-11-20): только роль "Финансист"/"Главный администратор", см.
-    get_permissions() и procurement/permissions.py::CAPABILITIES['budget_limit_correction'].
-    Остальные действия — AllowAny, как и весь остальной API (авторизация отложена, Этап 7).
     """
     queryset = ChangeRequest.objects.select_related('plan_item').annotate(
         portal_status=Subquery(PlanItemDetail.objects.filter(
@@ -68,16 +68,17 @@ class ChangeRequestViewSet(viewsets.ModelViewSet):
         ).order_by('-pk').values('status')[:1]),
     )
     serializer_class = ChangeRequestSerializer
-    permission_classes = [AllowAny]  # как и весь остальной API — авторизация отложена (Этап 7)
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['status', 'kind', 'plan_item']
 
     def get_permissions(self):
+        if self.action in ('approve', 'reject', 'update', 'partial_update'):
+            return [has_capability('review_plan_requests')()]
         if self.action in ('budget_limit_correction_preview', 'budget_limit_correction'):
             return [has_capability('budget_limit_correction')()]
         if self.action == 'send_to_portal':
             return [has_capability('send_plan_to_portal')()]
-        return [AllowAny()]
+        return [ProcurementAccess()]
 
     @extend_schema(request=None, responses=ChangeRequestSerializer)
     @action(detail=True, methods=['post'], url_path='send-to-portal')
@@ -95,11 +96,18 @@ class ChangeRequestViewSet(viewsets.ModelViewSet):
         serializer = ChangeRequestCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        plan_item = get_object_or_404(PlanItem, pk=data['plan_item'])
+        profile = restricted_profile(request.user)
+        positions = PlanItem.objects.all()
+        if profile is not None:
+            if data['kind'] != ChangeRequestKind.PLAN_ITEM_CHANGE:
+                raise PermissionDenied('Доступна заявка на изменение позиции подразделения.')
+            positions = department_positions(profile.department_id)
+        plan_item = get_object_or_404(positions, pk=data['plan_item'])
 
         try:
             change_request = cr_service.create_change_request(
                 plan_item=plan_item, kind=data['kind'], reason=data['reason'],
+                applicant=request.user, department_id=profile.department_id if profile else None,
             )
         except (DjangoValidationError, NotImplementedError) as exc:
             return Response({'detail': _error_message(exc)}, status=status.HTTP_400_BAD_REQUEST)

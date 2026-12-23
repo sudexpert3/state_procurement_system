@@ -61,12 +61,21 @@ export const router = createBrowserRouter([
                 lazy: planItems.detail,
               },
               {
-                path: ROUTES.PLAN_ITEM_ADD,
-                lazy: planItems.create,
-              },
-              {
-                path: ROUTES.CHANGE_REQUESTS,
-                lazy: changeRequests.list,
+                Component: () => (
+                  <RequireRole
+                    role={[
+                      "ADMIN_MAIN",
+                      "FINANCIER",
+                      "MAIN_PURCHASER",
+                      "HEAD",
+                      "DEPARTMENT_FINANCIER",
+                    ]}
+                  />
+                ),
+                children: [
+                  { path: ROUTES.PLAN_ITEM_ADD, lazy: planItems.create },
+                  { path: ROUTES.CHANGE_REQUESTS, lazy: changeRequests.list },
+                ],
               },
               {
                 path: ROUTES.CONTRACTS,
@@ -121,20 +130,29 @@ export const router = createBrowserRouter([
                 lazy: customCategories.list,
               },
               {
-                path: ROUTES.REPORTS,
-                loader: () => redirect(ROUTES.REPORTS_GENERAL_MONEY),
-              },
-              {
-                path: ROUTES.REPORTS_GENERAL_MONEY,
-                lazy: reports.generalMoney,
-              },
-              {
-                path: ROUTES.REPORTS_ARTICLE_DETAIL,
-                lazy: reports.articleDetail,
-              },
-              {
-                path: ROUTES.REPORTS_BUDGET_EXECUTION,
-                lazy: reports.budgetExecution,
+                Component: () => (
+                  <RequireRole
+                    role={["ADMIN_MAIN", "FINANCIER", "MAIN_PURCHASER", "HEAD"]}
+                  />
+                ),
+                children: [
+                  {
+                    path: ROUTES.REPORTS,
+                    loader: () => redirect(ROUTES.REPORTS_GENERAL_MONEY),
+                  },
+                  {
+                    path: ROUTES.REPORTS_GENERAL_MONEY,
+                    lazy: reports.generalMoney,
+                  },
+                  {
+                    path: ROUTES.REPORTS_ARTICLE_DETAIL,
+                    lazy: reports.articleDetail,
+                  },
+                  {
+                    path: ROUTES.REPORTS_BUDGET_EXECUTION,
+                    lazy: reports.budgetExecution,
+                  },
+                ],
               },
               {
                 Component: () => <RequireRole role="ADMIN_MAIN" />,
@@ -147,7 +165,9 @@ export const router = createBrowserRouter([
               },
               {
                 Component: () => (
-                  <RequireRole role={["ADMIN_MAIN", "FINANCIER"]} />
+                  <RequireRole
+                    role={["ADMIN_MAIN", "FINANCIER", "DEPARTMENT_FINANCIER"]}
+                  />
                 ),
                 children: [
                   {

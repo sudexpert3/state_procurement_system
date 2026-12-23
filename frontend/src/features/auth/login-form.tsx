@@ -3,15 +3,13 @@ import type { ApiSchemas } from "@/shared/api/schema";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2Icon } from "lucide-react";
 import { Controller, useForm } from "react-hook-form";
-import { useNavigate } from "react-router";
 import z from "zod";
 
-import { setTokens } from "@/shared/api/auth-tokens";
+import { startSession } from "@/shared/api/auth-tokens";
 import { rqClient } from "@/shared/api/instance";
 import { Button } from "@/shared/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@/shared/components/ui/field";
 import { Input } from "@/shared/components/ui/input";
-import { ROUTES } from "@/shared/model/routes";
 
 const loginSchema = z.object({
   login: z.string().min(1, "Обязательное поле"),
@@ -21,8 +19,6 @@ const loginSchema = z.object({
 type LoginInput = z.input<typeof loginSchema>;
 
 export const LoginForm = () => {
-  const navigate = useNavigate();
-
   const loginMutation = rqClient.useMutation("post", "/api/auth/token/");
 
   const { handleSubmit, control, setError } = useForm<LoginInput>({
@@ -45,10 +41,7 @@ export const LoginForm = () => {
         } as unknown as ApiSchemas["TokenObtainPair"],
       },
       {
-        onSuccess: ({ access, refresh }) => {
-          setTokens(access, refresh);
-          navigate(ROUTES.PLAN_ITEMS);
-        },
+        onSuccess: ({ access, refresh }) => startSession(access, refresh),
         onError: () => {
           setError("password", { message: "Неправильный логин или пароль" });
         },

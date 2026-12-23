@@ -1,7 +1,5 @@
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import viewsets
-from rest_framework.permissions import AllowAny
-
 from procurement.serializers import ProcurementMethodDetailSerializer, ProcurementMethodTreeSerializer
 from procurement.models import ProcurementMethodDetail
 
@@ -10,7 +8,6 @@ class ProcurementMethodDetailViewSet(viewsets.ModelViewSet):
     """Эндпоинт вывода пунктов и статей процедур госзакупок РБ"""
     queryset = ProcurementMethodDetail.objects.filter(is_active=True).select_related('parent')
     serializer_class = ProcurementMethodDetailSerializer
-    permission_classes = [AllowAny]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['parent', 'is_active']
     pagination_class = None
