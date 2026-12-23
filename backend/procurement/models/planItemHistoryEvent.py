@@ -30,6 +30,7 @@ class PlanItemHistoryEvent(models.Model):
     редактировать/удалять — только финансист/админ (см. CAPABILITIES['plan_item_history_manage']
     в permissions.py, PlanItemHistoryEventViewSet.get_permissions())."""
     plan_item = models.ForeignKey(PlanItem, on_delete=models.CASCADE, related_name='history_events')
+    user = models.ForeignKey('auth.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='plan_item_history_events')
     event_type = models.ForeignKey(
         PlanItemHistoryEventType, on_delete=models.PROTECT, related_name='events',
     )
@@ -37,6 +38,7 @@ class PlanItemHistoryEvent(models.Model):
     # создании (default=now), но финансист/админ могут её откорректировать (в отличие от
     # created_at/changed_at — чистый аудит, не отображается и не редактируется).
     occurred_at = models.DateTimeField("Дата события", default=timezone.now)
+    note = models.TextField("Примечание", blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     changed_at = models.DateTimeField(auto_now=True)
 

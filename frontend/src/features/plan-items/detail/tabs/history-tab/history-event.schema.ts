@@ -5,6 +5,7 @@ import { z } from "zod";
 export const historyEventSchema = z.object({
   event_type: z.number({ error: "Выберите вид события" }),
   occurred_at: z.coerce.date<Date>({ error: "Укажите дату события" }),
+  note: z.string().max(10000),
 });
 
 export type HistoryEventFormInput = z.input<typeof historyEventSchema>;

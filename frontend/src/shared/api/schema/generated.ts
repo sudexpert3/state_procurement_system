@@ -2443,6 +2443,13 @@ export interface components {
       readonly days_remaining: number;
       readonly is_urgent_warning: boolean;
       readonly quarterly_finance: unknown[];
+      readonly payment_totals: {
+        paid: string;
+        remaining: string;
+        paid_by_year: Record<string, string>;
+        remaining_by_year: Record<string, string>;
+        is_multi_year: boolean;
+      };
     };
     /** @description Спецификация договора (Детализация списания лимитов подразделений) */
     ContractItem: {
@@ -3378,6 +3385,7 @@ export interface components {
       occurred_at?: string;
       /** Format: date-time */
       readonly created_at?: string;
+      note?: string;
     };
     PatchedPlanItemHistoryEventType: {
       readonly id?: number;
@@ -3827,6 +3835,8 @@ export interface components {
       occurred_at?: string;
       /** Format: date-time */
       readonly created_at: string;
+      note: string;
+      readonly user_detail: { username: string } | null;
     };
     PlanItemHistoryEventType: {
       readonly id: number;

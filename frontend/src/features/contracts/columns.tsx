@@ -12,7 +12,19 @@ import { ROUTES } from "@/shared/model/routes";
 
 type ContractWithPlanItemDetail = Contract & {
   plan_item_detail?: { num: string | null } | null;
+  payment_totals?: {
+    paid: string;
+    remaining: string;
+    paid_by_year: Record<string, string>;
+    remaining_by_year: Record<string, string>;
+    is_multi_year: boolean;
+  };
 };
+
+const paymentBreakdown = (values: Record<string, string> | undefined) =>
+  Object.entries(values ?? {}).map(
+    ([year, amount]) => `${year} — ${formatByn(amount)}`,
+  );
 
 export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
   {
@@ -124,5 +136,51 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
         )}
       </DataTableCell>
     ),
+  },
+  {
+    id: "payments_total",
+    header: "Сумма платежей",
+    size: 170,
+    cell: ({ row }) => {
+      const totals = (row.original as ContractWithPlanItemDetail)
+        .payment_totals;
+      return (
+        <DataTableCell>
+          <div>{formatByn(totals?.paid ?? "0")}</div>
+          {totals?.is_multi_year && (
+            <div className="text-muted-foreground text-xs">
+              из них по годам:
+              <br />
+              {paymentBreakdown(totals?.paid_by_year).map((line) => (
+                <div key={line}>{line}</div>
+              ))}
+            </div>
+          )}
+        </DataTableCell>
+      );
+    },
+  },
+  {
+    id: "contract_remaining",
+    header: "Остаток по договору",
+    size: 175,
+    cell: ({ row }) => {
+      const totals = (row.original as ContractWithPlanItemDetail)
+        .payment_totals;
+      return (
+        <DataTableCell>
+          <div>{formatByn(totals?.remaining ?? row.original.total_cost)}</div>
+          {totals?.is_multi_year && (
+            <div className="text-muted-foreground text-xs">
+              по годам:
+              <br />
+              {paymentBreakdown(totals?.remaining_by_year).map((line) => (
+                <div key={line}>{line}</div>
+              ))}
+            </div>
+          )}
+        </DataTableCell>
+      );
+    },
   },
 ];

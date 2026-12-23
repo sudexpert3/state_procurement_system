@@ -153,7 +153,9 @@ class ContractViewSet(viewsets.ModelViewSet):
             'plan_share__budget_cost__internal_economic_class',
         )),
         'treasury_payments', 'quarterly_finances',
-    ).select_related('supplier', 'procurement_method_detail').distinct()
+    ).select_related('supplier', 'procurement_method_detail').prefetch_related(
+        'treasury_payments__kind',
+    ).distinct()
     serializer_class = ContractSerializer
     # Чтение — временный отладочный режим системы (AllowAny для всех ролей, как и раньше).
     # Запись (создание/правка/удаление) — запрос пользователя (2026-11-18): только

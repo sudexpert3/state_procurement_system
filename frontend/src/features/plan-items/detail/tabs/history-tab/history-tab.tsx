@@ -131,12 +131,33 @@ export const HistoryTab = ({ planItemId }: { planItemId: number }) => {
       {
         accessorKey: "occurred_at",
         header: "Дата",
-        cell: ({ getValue }) => formatDate(getValue<string | undefined>()),
+        cell: ({ getValue }) => {
+          const value = getValue<string | undefined>();
+          return value
+            ? new Date(value).toLocaleString("ru-RU", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : formatDate(value);
+        },
       },
       {
         id: "event_type",
         header: "Событие",
         cell: ({ row }) => row.original.event_type_detail.name,
+      },
+      {
+        accessorKey: "note",
+        header: "Примечание",
+        cell: ({ getValue }) => getValue<string>() || "—",
+      },
+      {
+        id: "user",
+        header: "Пользователь",
+        cell: ({ row }) => row.original.user_detail?.username ?? "Не указан",
       },
     ];
 

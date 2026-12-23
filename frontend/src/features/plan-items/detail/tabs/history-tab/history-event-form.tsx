@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/components/ui/select";
+import { Textarea } from "@/shared/components/ui/textarea";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
 import {
@@ -69,6 +70,7 @@ export const HistoryEventForm = ({
     () => ({
       event_type: item?.event_type ?? 0,
       occurred_at: item?.occurred_at ? new Date(item.occurred_at) : new Date(),
+      note: item?.note ?? "",
     }),
     [item],
   );
@@ -87,6 +89,7 @@ export const HistoryEventForm = ({
         body: {
           event_type: values.event_type,
           occurred_at: values.occurred_at.toISOString(),
+          note: values.note,
         },
       },
       {
@@ -147,6 +150,24 @@ export const HistoryEventForm = ({
             name="occurred_at"
             label="Дата события"
             placeholder="Выберите дату"
+          />
+          <Controller
+            name="note"
+            control={control}
+            render={({ field, fieldState }) => (
+              <Field data-invalid={fieldState.invalid}>
+                <FieldLabel>Примечание</FieldLabel>
+                <Textarea
+                  {...field}
+                  aria-invalid={fieldState.invalid}
+                  placeholder="Свободная запись"
+                  style={{ minHeight: "300px" }}
+                />
+                {fieldState.invalid && (
+                  <FieldError errors={[fieldState.error]} />
+                )}
+              </Field>
+            )}
           />
         </form>
 

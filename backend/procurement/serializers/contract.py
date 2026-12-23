@@ -105,6 +105,7 @@ class ContractSerializer(serializers.ModelSerializer):
 
     # Реальные (не прогнозные) план/факт по кварталам — см. Contract.get_quarterly_finance()
     quarterly_finance = serializers.SerializerMethodField()
+    payment_totals = serializers.SerializerMethodField()
 
     def get_plan_item_detail(self, obj):
         if obj.plan_item_id is None:
@@ -130,6 +131,7 @@ class ContractSerializer(serializers.ModelSerializer):
             'items', 'specification', 'attachment_plan_item', 'removed_specification_ids', 'payments',
             'days_remaining', 'is_urgent_warning',
             'quarterly_finance',
+            'payment_totals',
         ]
 
     def validate_parent_contract(self, parent):
@@ -269,3 +271,32 @@ class ContractSerializer(serializers.ModelSerializer):
 
     def get_quarterly_finance(self, obj) -> list:
         return obj.get_quarterly_finance()
+
+    def get_payment_totals(self, obj) -> dict:
+        totals = {}
+        for payment in obj.treasury_payments.all():
+            sign = -1 if payment.kind_id and payment.kind.is_refund else 1
+            totals[payment.payment_year] = totals.get(payment.payment_year, Decimal('0')) + sign * payment.amount
+        paid = sum(totals.values(), Decimal('0'))
+        years = {item.year for item in obj.items.all()}
+        remaining_by_year = {}
+        for item in obj.items.all():
+            remaining_by_year[item.year] = remaining_by_year.get(item.year, Decimal('0')) + item.contract_cost
+        for year, amount in totals.items():
+            if year in remaining_by_year:
+                remaining_by_year[year] -= amount
+        allocated_cost = sum(remaining_by_year.values(), Decimal('0'))
+        unallocated_cost = obj.total_cost - allocated_cost
+        if unallocated_cost:
+            year = max(remaining_by_year, default=(obj.contract_date.year if obj.contract_date else obj.planned_delivery_date.year))
+            remaining_by_year[year] = remaining_by_year.get(year, Decimal('0')) + unallocated_cost
+        for year, amount in totals.items():
+            if year not in remaining_by_year:
+                remaining_by_year[year] = -amount
+        return {
+            'paid': str(paid),
+            'remaining': str(obj.total_cost - paid),
+            'paid_by_year': {str(year): str(amount) for year, amount in sorted(totals.items())},
+            'remaining_by_year': {str(year): str(amount) for year, amount in sorted(remaining_by_year.items())},
+            'is_multi_year': len(years) > 1,
+        }
