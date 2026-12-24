@@ -40,6 +40,19 @@ import { ContractPaymentBalance } from "./contract-payment-balance";
 import { getContractPaymentTotals } from "./contract-payment-totals";
 import { usePlanItemContracts } from "./contract-picker";
 
+function getPlanItemContractCents(contract: Contract, planId: number) {
+  if (!contract.items.length && contract.plan_item === planId) {
+    return Math.round(Number(contract.total_cost) * 100);
+  }
+  return contract.items.reduce(
+    (total, line) =>
+      line.plan_item === planId
+        ? total + Math.round(Number(line.contract_cost) * 100)
+        : total,
+    0,
+  );
+}
+
 const ContractCard = ({
   contract,
   plan,
@@ -64,7 +77,10 @@ const ContractCard = ({
       label: "Дата заключения",
       value: formatDate(contract.contract_date ?? undefined),
     },
-    { label: "Сумма договора", value: formatByn(contract.total_cost) },
+    {
+      label: "Сумма договора по пункту плана",
+      value: formatByn(getPlanItemContractCents(contract, plan.id) / 100),
+    },
     { label: "Сумма оплат по договору", value: formatByn(paidCents / 100) },
     {
       label: "Остаток денег по договору",
@@ -210,21 +226,10 @@ export const ContractsTab = ({ plan }: { plan: PlanItemFull }) => {
   const planTotal = Number(plan.aggregated_cost?.total_cost ?? 0);
   const contractsTotal = useMemo(
     () =>
-      contracts.reduce((sum, contract) => {
-        const shared =
-          (contract.plan_item != null && contract.plan_item !== plan.id) ||
-          contract.items.some(
-            (line) => line.plan_item != null && line.plan_item !== plan.id,
-          );
-        if (!shared) return sum + Number(contract.total_cost);
-        return contract.items.reduce(
-          (total, line) =>
-            line.plan_item === plan.id && line.is_active_budget_line
-              ? total + Number(line.contract_cost)
-              : total,
-          sum,
-        );
-      }, 0),
+      contracts.reduce(
+        (sum, contract) => sum + getPlanItemContractCents(contract, plan.id),
+        0,
+      ) / 100,
     [contracts, plan.id],
   );
   const balance = planTotal - contractsTotal;

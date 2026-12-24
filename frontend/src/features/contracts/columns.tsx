@@ -10,8 +10,7 @@ import { formatDate } from "@/shared/lib/helpers/format-date";
 import { formatByn } from "@/shared/lib/helpers/format-money";
 import { ROUTES } from "@/shared/model/routes";
 
-type ContractWithPlanItemDetail = Contract & {
-  plan_item_detail?: { num: string | null } | null;
+type ContractWithPaymentTotals = Contract & {
   payment_totals?: {
     paid: string;
     remaining: string;
@@ -20,6 +19,44 @@ type ContractWithPlanItemDetail = Contract & {
     is_multi_year: boolean;
   };
 };
+
+function renderContractSubjects(contract: Contract) {
+  const subjects = contract.items.map((line) => ({
+    id: line.plan_item,
+    num: line.plan_item_number,
+    title: line.title,
+  }));
+  if (!subjects.length && contract.plan_item_detail) {
+    subjects.push(contract.plan_item_detail);
+  }
+  const unique = new Map(
+    subjects.map((subject) => [
+      JSON.stringify([subject.id, subject.title]),
+      subject,
+    ]),
+  );
+  return (
+    <div className="space-y-2">
+      {[...unique].map(([key, subject]) => (
+        <div key={key} className="wrap-anywhere whitespace-normal">
+          <div>{subject.title || "—"}</div>
+          {subject.id != null && (
+            <div className="text-muted-foreground text-xs">
+              Пункт плана:{" "}
+              <Link
+                className="text-primary underline-offset-4 hover:underline"
+                to={href(ROUTES.PLAN_ITEM, { id: String(subject.id) })}
+                onClick={(event) => event.stopPropagation()}>
+                {subject.num ?? subject.id}
+              </Link>
+            </div>
+          )}
+        </div>
+      ))}
+      {!unique.size && "—"}
+    </div>
+  );
+}
 
 const paymentBreakdown = (values: Record<string, string> | undefined) =>
   Object.entries(values ?? {}).map(
@@ -69,31 +106,7 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
     id: "procurement_subject",
     header: "Предмет закупки",
     cell: ({ row }) => (
-      <DataTableCell>
-        <div className="flex flex-col gap-1">
-          <span>
-            {[
-              ...new Set(
-                row.original.items.map((item) => item.title).filter(Boolean),
-              ),
-            ].join(", ") || "—"}
-          </span>
-          {row.original.plan_item != null && (
-            <span className="text-muted-foreground text-xs">
-              Пункт плана:{" "}
-              <Link
-                className="text-primary underline-offset-4 hover:underline"
-                to={href(ROUTES.PLAN_ITEM, {
-                  id: String(row.original.plan_item),
-                })}
-                onClick={(event) => event.stopPropagation()}>
-                {(row.original as ContractWithPlanItemDetail).plan_item_detail
-                  ?.num ?? "—"}
-              </Link>
-            </span>
-          )}
-        </div>
-      </DataTableCell>
+      <DataTableCell>{renderContractSubjects(row.original)}</DataTableCell>
     ),
   },
   {
@@ -142,8 +155,7 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
     header: "Сумма платежей",
     size: 170,
     cell: ({ row }) => {
-      const totals = (row.original as ContractWithPlanItemDetail)
-        .payment_totals;
+      const totals = (row.original as ContractWithPaymentTotals).payment_totals;
       return (
         <DataTableCell>
           <div>{formatByn(totals?.paid ?? "0")}</div>
@@ -165,8 +177,7 @@ export const createColumns = (canEdit: boolean): ColumnDef<Contract>[] => [
     header: "Остаток по договору",
     size: 175,
     cell: ({ row }) => {
-      const totals = (row.original as ContractWithPlanItemDetail)
-        .payment_totals;
+      const totals = (row.original as ContractWithPaymentTotals).payment_totals;
       return (
         <DataTableCell>
           <div>{formatByn(totals?.remaining ?? row.original.total_cost)}</div>

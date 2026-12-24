@@ -7,9 +7,7 @@ export const contractSchema = z
     received_date: z.coerce.date<Date>().nullable(),
     plan_item: z.number().nullable(),
     supplier: z.number().nullable(),
-    total_cost: z.coerce
-      .number<number>({ error: "Должно быть числом" })
-      .positive("Сумма должна быть больше 0"),
+    total_cost: z.coerce.number<number>({ error: "Должно быть числом" }),
     buyer: z.number().nullable(),
     payment_terms: z.string(),
     planned_delivery_date: z.coerce.date<Date>().nullable(),
@@ -24,10 +22,12 @@ export const contractSchema = z
       z
         .object({
           line_id: z.number().int().positive().optional(),
+          plan_item: z.number().nullable(),
+          plan_purchase: z.number().optional(),
           plan_share: z
             .number({ error: "Выберите долю финансирования" })
             .int()
-            .positive(),
+            .positive("Выберите долю финансирования"),
           title: z.string().max(2048),
           contract_amount: z
             .string()
@@ -35,6 +35,10 @@ export const contractSchema = z
           contract_cost: z
             .string()
             .regex(/^-?\d+(?:\.\d{1,2})?$/, "Укажите сумму до копеек"),
+        })
+        .refine((line) => line.plan_item !== null, {
+          error: "Выберите пункт плана закупок",
+          path: ["plan_item"],
         })
         .refine(
           (line) =>
@@ -54,6 +58,13 @@ export const contractSchema = z
         ),
     ),
   })
+  .refine(
+    (values) => values.specification.length > 0 || values.total_cost > 0,
+    {
+      error: "Сумма должна быть больше 0",
+      path: ["total_cost"],
+    },
+  )
   .refine((values) => values.supplier !== null, {
     error: "Выберите поставщика",
     path: ["supplier"],

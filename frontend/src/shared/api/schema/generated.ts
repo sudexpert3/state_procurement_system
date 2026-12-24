@@ -2309,7 +2309,9 @@ export interface components {
       parent_contract?: number | null;
       /** Пункт плана закупок */
       plan_item?: number | null;
-      readonly plan_item_detail: string;
+      readonly plan_item_detail:
+        | components["schemas"]["ContractPlanItemDetail"]
+        | null;
       /**
        * Дата поступления в ООБФиЦ
        * Format: date
@@ -2360,6 +2362,9 @@ export interface components {
       year?: number;
       plan_share: number;
       readonly plan_item: number | null;
+      readonly plan_item_number: string | null;
+      readonly plan_purchase: number;
+      readonly plan_year: number;
       /**
        * Количество по договору
        * Format: decimal
@@ -2375,6 +2380,12 @@ export interface components {
       readonly functional_class_detail: components["schemas"]["FunctionalCode"];
       readonly internal_economic_class_detail: components["schemas"]["InternalEconomicClassifier"];
       readonly is_active_budget_line: boolean;
+    };
+    ContractPlanItemDetail: {
+      id: number;
+      num: string | null;
+      title: string | null;
+      plan_purchase: number;
     };
     /**
      * @description Квартальный план/факт договора (Этап 4.3) — специалист вручную корректирует
@@ -2424,6 +2435,73 @@ export interface components {
        * Format: decimal
        */
       contract_cost: string;
+    };
+    /** @description Единый зарегистрированный договор ГКСЭ (Шапка + Аналитика) */
+    ContractWrite: {
+      readonly id: number;
+      /** Номер договора */
+      number: string;
+      /**
+       * Дата заключения договора
+       * Format: date
+       */
+      contract_date?: string | null;
+      /** Исполнитель/Поставщик */
+      supplier: number;
+      readonly supplier_detail: components["schemas"]["Supplier"];
+      /**
+       * Общая сумма договора
+       * Format: decimal
+       */
+      total_cost?: string;
+      /** Закупщик */
+      buyer?: number | null;
+      /** Основной договор (для Доп. соглашений) */
+      parent_contract?: number | null;
+      /** Пункт плана закупок */
+      plan_item?: number | null;
+      readonly plan_item_detail:
+        | components["schemas"]["ContractPlanItemDetail"]
+        | null;
+      /**
+       * Дата поступления в ООБФиЦ
+       * Format: date
+       */
+      received_date?: string | null;
+      /** Регистрация в территориальном казначействе */
+      is_registered_in_treasury?: boolean;
+      /** Условия оплаты */
+      payment_terms?: string | null;
+      /**
+       * Плановая дата поставки / выполнения работ / оказания услуг
+       * Format: date
+       */
+      planned_delivery_date: string;
+      /** Примечание / Дополнительная информация */
+      notice?: string | null;
+      /** Пункт перечня основных средств */
+      fixed_assets_plan_item?: string | null;
+      /**
+       * Вид процедуры закупки (Пункт)
+       * @description Выбор конкретного пункта процедуры из ведомственного справочника РБ
+       */
+      procurement_method_detail?: number | null;
+      readonly procurement_method_detail_info: components["schemas"]["ProcurementMethodDetail"];
+      /** Вид строительных работ / Объект строительства */
+      construction_type?: string | null;
+      /** Format: date-time */
+      readonly created_at: string;
+      readonly items: components["schemas"]["ContractItem"][];
+      specification?: components["schemas"]["ContractSpecificationLine"][];
+      attachment_plan_item?: number;
+      removed_specification_ids?: number[];
+      readonly payments: components["schemas"]["TreasuryPayment"][];
+      readonly days_remaining: number;
+      readonly is_urgent_warning: boolean;
+      readonly quarterly_finance: unknown[];
+      readonly payment_totals: {
+        [key: string]: unknown;
+      };
     };
     CostDetailResponseSchema: {
       /** Format: decimal */
@@ -2975,8 +3053,41 @@ export interface components {
       /** Подразделение заявителя */
       readonly department?: number | null;
     };
+    /**
+     * @description Квартальный план/факт договора (Этап 4.3) — специалист вручную корректирует
+     *     planned_cost, а actual_cost пересчитывается по платёжкам.
+     */
+    PatchedContractQuarterlyFinance: {
+      readonly id?: number;
+      /** Договор */
+      contract?: number;
+      /** Строка договора (подразделение) */
+      contract_item?: number | null;
+      /** Экономический код */
+      economic_class?: number | null;
+      /** Код ЭКР внутренний */
+      internal_economic_class?: number | null;
+      readonly economic_class_detail?: components["schemas"]["ExternalEconomicCode"];
+      readonly internal_economic_class_detail?: components["schemas"]["InternalEconomicClassifier"];
+      /** Квартал */
+      quarter?: components["schemas"]["QuarterF4aEnum"];
+      /** Год */
+      year?: number;
+      /**
+       * Прогнозируемый (планируемый) расход
+       * Format: decimal
+       */
+      planned_cost?: string;
+      /**
+       * Фактический расход (по платежным поручениям)
+       * Format: decimal
+       */
+      readonly actual_cost?: string;
+      /** Format: decimal */
+      readonly remainder_cost?: string;
+    };
     /** @description Единый зарегистрированный договор ГКСЭ (Шапка + Аналитика) */
-    PatchedContract: {
+    PatchedContractWrite: {
       readonly id?: number;
       /** Номер договора */
       number?: string;
@@ -2999,7 +3110,9 @@ export interface components {
       parent_contract?: number | null;
       /** Пункт плана закупок */
       plan_item?: number | null;
-      readonly plan_item_detail?: string;
+      readonly plan_item_detail?:
+        | components["schemas"]["ContractPlanItemDetail"]
+        | null;
       /**
        * Дата поступления в ООБФиЦ
        * Format: date
@@ -3039,39 +3152,6 @@ export interface components {
       readonly payment_totals?: {
         [key: string]: unknown;
       };
-    };
-    /**
-     * @description Квартальный план/факт договора (Этап 4.3) — специалист вручную корректирует
-     *     planned_cost, а actual_cost пересчитывается по платёжкам.
-     */
-    PatchedContractQuarterlyFinance: {
-      readonly id?: number;
-      /** Договор */
-      contract?: number;
-      /** Строка договора (подразделение) */
-      contract_item?: number | null;
-      /** Экономический код */
-      economic_class?: number | null;
-      /** Код ЭКР внутренний */
-      internal_economic_class?: number | null;
-      readonly economic_class_detail?: components["schemas"]["ExternalEconomicCode"];
-      readonly internal_economic_class_detail?: components["schemas"]["InternalEconomicClassifier"];
-      /** Квартал */
-      quarter?: components["schemas"]["QuarterF4aEnum"];
-      /** Год */
-      year?: number;
-      /**
-       * Прогнозируемый (планируемый) расход
-       * Format: decimal
-       */
-      planned_cost?: string;
-      /**
-       * Фактический расход (по платежным поручениям)
-       * Format: decimal
-       */
-      readonly actual_cost?: string;
-      /** Format: decimal */
-      readonly remainder_cost?: string;
     };
     /**
      * @description CRUD справочника кастомных категорий внутренних кодов ЭКР (2026-11-27, запрос
@@ -5437,9 +5517,9 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["Contract"];
-        "application/x-www-form-urlencoded": components["schemas"]["Contract"];
-        "multipart/form-data": components["schemas"]["Contract"];
+        "application/json": components["schemas"]["ContractWrite"];
+        "application/x-www-form-urlencoded": components["schemas"]["ContractWrite"];
+        "multipart/form-data": components["schemas"]["ContractWrite"];
       };
     };
     responses: {
@@ -5487,9 +5567,9 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["Contract"];
-        "application/x-www-form-urlencoded": components["schemas"]["Contract"];
-        "multipart/form-data": components["schemas"]["Contract"];
+        "application/json": components["schemas"]["ContractWrite"];
+        "application/x-www-form-urlencoded": components["schemas"]["ContractWrite"];
+        "multipart/form-data": components["schemas"]["ContractWrite"];
       };
     };
     responses: {
@@ -5536,9 +5616,9 @@ export interface operations {
     };
     requestBody?: {
       content: {
-        "application/json": components["schemas"]["PatchedContract"];
-        "application/x-www-form-urlencoded": components["schemas"]["PatchedContract"];
-        "multipart/form-data": components["schemas"]["PatchedContract"];
+        "application/json": components["schemas"]["PatchedContractWrite"];
+        "application/x-www-form-urlencoded": components["schemas"]["PatchedContractWrite"];
+        "multipart/form-data": components["schemas"]["PatchedContractWrite"];
       };
     };
     responses: {

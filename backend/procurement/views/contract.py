@@ -2,6 +2,7 @@ import datetime
 
 import django_filters
 from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import filters, viewsets
 
 from procurement.access import ProcurementAccess, ScopedProcurementQueryset, restricted_profile
@@ -11,6 +12,7 @@ from django.db.models import Exists, OuterRef, Prefetch, Q
 from core.choices import PlanItemStatus
 from ..filters import CombinedRelationFilterSetMixin
 from ..serializers import ContractSerializer
+from ..serializers.contract import ContractWriteSerializer
 from ..models import Contract, ContractItem
 from ..permissions import has_capability
 from ..services import get_current_date
@@ -124,11 +126,9 @@ class ContractFilter(CombinedRelationFilterSetMixin, django_filters.FilterSet):
     def filter_plan_item(self, queryset, name, value):
         specification = ContractItem.objects.filter(
             contract_id=OuterRef('pk'),
-            plan_share__status=PlanItemStatus.ACTIVE,
-            plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
             plan_share__budget_cost__plan_item_id=value,
         )
-        return queryset.filter(Q(plan_item_id=value) | Exists(specification))
+        return queryset.filter(Q(plan_item_id=value, items__isnull=True) | Exists(specification))
 
     def filter_has_payments(self, queryset, name, value):
         if value:
@@ -143,6 +143,11 @@ class ContractFilter(CombinedRelationFilterSetMixin, django_filters.FilterSet):
         )
 
 
+@extend_schema_view(
+    create=extend_schema(responses={201: ContractSerializer}),
+    update=extend_schema(responses=ContractSerializer),
+    partial_update=extend_schema(responses=ContractSerializer),
+)
 class ContractViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
     """Эндпоинт управления и казначейского контроля реестра договоров ГКСЭ"""
     queryset = Contract.objects.all().prefetch_related(
@@ -152,12 +157,19 @@ class ContractViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
         Prefetch('items', queryset=ContractItem.objects.select_related(
             'plan_share__department', 'plan_share__budget_cost__economic_class',
             'plan_share__budget_cost__internal_economic_class',
+            'plan_share__budget_cost__plan_item__plan_purchase',
         )),
         'treasury_payments', 'quarterly_finances',
     ).select_related('supplier', 'procurement_method_detail').prefetch_related(
         'treasury_payments__kind',
     ).distinct()
     serializer_class = ContractSerializer
+
+    def get_serializer_class(self):
+        if self.action in ('create', 'update', 'partial_update'):
+            return ContractWriteSerializer
+        return super().get_serializer_class()
+
     def get_permissions(self):
         if self.action == 'create' and restricted_profile(self.request.user):
             return [ProcurementAccess()]
@@ -170,4 +182,7 @@ class ContractViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
     # Запрос фронтенда (правка 2026-11-17): текстовый поиск по наименованию
     # (ContractItem.title — у самого Contract нет поля "наименование"), номеру
     # договора и поставщику — строка поиска в разделе "Договоры".
-    search_fields = ['number', 'supplier__name', 'items__title']
+    search_fields = [
+        'number', 'supplier__name', 'items__title',
+        'items__plan_share__budget_cost__plan_item__num', 'plan_item__num',
+    ]

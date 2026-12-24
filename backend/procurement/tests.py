@@ -1059,17 +1059,19 @@ class ContractSpecificationAndCodedPlanTestCase(TestCase):
             'contract_cost': amount,
         }
 
-    def test_contract_saves_specification_and_rejects_excess_atomically(self):
+    def test_contract_sums_specification_and_rejects_invalid_total_atomically(self):
         first, second = self.shares
         response = self.api.post('/api/contracts/', {
             **self.contract_body, 'specification': [self.specification(first, '60')],
         }, format='json')
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(response.data['items'][0]['year'], 2027)
+        self.assertEqual(response.data['total_cost'], '60.00')
         contract_id = response.data['id']
         url = f'/api/contracts/{contract_id}/'
         response = self.api.patch(url, {
-            'number': 'Проверка отката', 'specification': [self.specification(second, '41')],
+            'number': 'Проверка отката',
+            'specification': [self.specification(second, '9999999999999.99')],
         }, format='json')
         self.assertEqual(response.status_code, 400, response.data)
         contract = Contract.objects.get(pk=contract_id)
@@ -1077,10 +1079,68 @@ class ContractSpecificationAndCodedPlanTestCase(TestCase):
         self.assertEqual(contract.items.count(), 1)
 
         response = self.api.patch(url, {
-            'specification': [self.specification(second, '40')],
+            'specification': [self.specification(second, '41')],
         }, format='json')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(len(response.data['items']), 2)
+        self.assertEqual(response.data['total_cost'], '101.00')
+
+    def test_contract_covers_twelve_positions_across_annual_plans(self):
+        next_plan = Purchases.objects.create(year=2028)
+        shares = [self.shares[0]]
+        for index in range(1, 12):
+            purchase = self.position.plan_purchase if index < 6 else next_plan
+            position = PlanItem.objects.create(
+                plan_purchase=purchase, num=f'{purchase.year}-MULTI-{index}', is_public=True,
+            )
+            budget = BudgetCosts.objects.create(
+                plan_item=position, year=2028, purchases_items_id=index,
+                status=PlanItemStatus.ACTIVE, cost=Decimal('100'),
+            )
+            shares.append(PlanShare.objects.create(
+                budget_cost=budget, department=shares[0].department, shared_cost=Decimal('100'),
+            ))
+        response = self.api.post('/api/contracts/', {
+            'number': 'MULTI-12',
+            'supplier': self.supplier.pk,
+            'planned_delivery_date': '2028-12-31',
+            'plan_item': self.position.pk,
+            'specification': [self.specification(share, '5.25') for share in shares],
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data['total_cost'], '63.00')
+        items = response.data['items']
+        self.assertEqual(len(items), 12)
+        contract_id = response.data['id']
+        for share in shares:
+            position = share.budget_cost.plan_item
+            line = next(item for item in items if item['plan_share'] == share.pk)
+            self.assertEqual(line['plan_item_number'], position.num)
+            self.assertEqual(line['plan_year'], position.plan_purchase.year)
+            listed = self.api.get('/api/contracts/', {'plan_item': position.pk})
+            self.assertEqual(listed.data['count'], 1)
+            self.assertEqual(len(listed.data['results'][0]['items']), 12)
+
+        url = f'/api/contracts/{contract_id}/'
+        first = next(line for line in items if line['plan_item'] == self.position.pk)
+        response = self.api.patch(url, {
+            'removed_specification_ids': [first['id']],
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['total_cost'], '57.75')
+        listed = self.api.get('/api/contracts/', {'plan_item': self.position.pk})
+        self.assertEqual(listed.data['count'], 0)
+        ids = [line['id'] for line in response.data['items']]
+
+        response = self.api.patch(url, {'removed_specification_ids': ids}, format='json')
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(Contract.objects.get(pk=contract_id).items.count(), 11)
+        response = self.api.patch(url, {
+            'removed_specification_ids': ids, 'total_cost': '29.50',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['total_cost'], '29.50')
+        self.assertEqual(response.data['items'], [])
 
     def test_existing_contract_can_be_attached_to_a_second_plan_item(self):
         extra_position = PlanItem.objects.create(

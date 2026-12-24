@@ -58,7 +58,7 @@ def department_requests(user, profile):
 
 def related_contracts(positions):
     return Contract.objects.filter(
-        Q(plan_item_id__in=positions)
+        Q(plan_item_id__in=positions, items__isnull=True)
         | Q(items__plan_share__budget_cost__plan_item_id__in=positions),
     )
 

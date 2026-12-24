@@ -31,10 +31,6 @@ type Props = {
   onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 };
 
-type ContractWithPlanItemDetail = Contract & {
-  plan_item_detail?: { num: string | null; title: string | null } | null;
-};
-
 const ContractRegistrySummary = ({ contract }: { contract: Contract }) => {
   const { data: currentUser } = useCurrentUser();
   const canEditPaymentTerms =
@@ -62,10 +58,6 @@ const ContractRegistrySummary = ({ contract }: { contract: Contract }) => {
           <span className="font-bold">
             {formatDate(contract.contract_date ?? undefined)}
           </span>
-        </span>
-        <span>
-          Сумма:{" "}
-          <span className="font-bold">{formatByn(contract.total_cost)}</span>
         </span>
         <EditablePaymentTermsField
           contractId={contract.id}
@@ -96,8 +88,7 @@ export const ContractDetailBody = ({
   showSummary = true,
   onAddPayment,
 }: Props) => {
-  const planItemDetail = (contract as ContractWithPlanItemDetail)
-    .plan_item_detail;
+  const planItemDetail = contract.plan_item_detail;
   const parentContractQuery = rqClient.useQuery(
     "get",
     "/api/contracts/{id}/",
@@ -109,7 +100,7 @@ export const ContractDetailBody = ({
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
       {showSummary && <ContractRegistrySummary contract={contract} />}
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-3">
-        {contract.plan_item != null && (
+        {!contract.items.length && contract.plan_item != null && (
           <DetailField
             label="Пункт плана закупок"
             value={
@@ -163,13 +154,17 @@ export const ContractDetailBody = ({
         />
       </div>
 
+      <DetailField
+        label="Общая сумма договора"
+        value={formatByn(contract.total_cost)}
+      />
       <section className="bg-card min-w-0 overflow-hidden rounded-lg border">
         <h3 className="bg-muted/70 border-b px-4 py-2.5 text-base font-semibold">
-          Спецификация (списание лимитов подразделений)
+          Спецификация
         </h3>
         {contract.items.length === 0 ? (
           <p className="text-muted-foreground px-4 py-3 text-base">
-            В договоре нет строк списания лимитов подразделений.
+            В договоре нет строк спецификации.
           </p>
         ) : (
           <Table className="text-base">
@@ -181,16 +176,34 @@ export const ContractDetailBody = ({
                 <TableHead>Экономический код</TableHead>
                 <TableHead>Код ЭКР внутренний</TableHead>
                 <TableHead>Подразделение</TableHead>
-                <TableHead>Год</TableHead>
+                <TableHead>Год финансирования</TableHead>
                 <TableHead>Количество</TableHead>
                 <TableHead>Сумма</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {contract.items.map((line) => (
-                <TableRow key={line.id}>
+                <TableRow
+                  key={line.id}
+                  className={
+                    line.plan_item != null && line.plan_item === plan?.id
+                      ? "bg-green-50 hover:bg-green-100 dark:bg-green-950/40 dark:hover:bg-green-950/65"
+                      : undefined
+                  }>
                   <TableCell className="w-full min-w-64 break-words whitespace-normal">
-                    {line.title ?? "—"}
+                    <div>{line.title || "—"}</div>
+                    {line.plan_item != null && (
+                      <div className="text-muted-foreground text-sm">
+                        Пункт плана {line.plan_year} г.{" "}
+                        <Link
+                          className="text-primary underline-offset-4 hover:underline"
+                          to={href(ROUTES.PLAN_ITEM, {
+                            id: String(line.plan_item),
+                          })}>
+                          {line.plan_item_number ?? line.plan_item}
+                        </Link>
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>
                     {line.economic_class_detail?.code_api ?? "—"}

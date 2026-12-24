@@ -108,12 +108,13 @@ class PlanItemViewSet(ScopedProcurementQueryset, viewsets.ModelViewSet):
             )
 
         specification_contract_ids = ContractItem.objects.filter(
-            plan_share__status=PlanItemStatus.ACTIVE,
-            plan_share__budget_cost__status=PlanItemStatus.ACTIVE,
             plan_share__budget_cost__plan_item_id=models.OuterRef(models.OuterRef('pk')),
         ).values('contract_id')
+        has_specification = models.Exists(
+            ContractItem.objects.filter(contract_id=models.OuterRef('pk'))
+        )
         contracts = Contract.objects.filter(
-            models.Q(plan_item_id=models.OuterRef('pk'))
+            (models.Q(plan_item_id=models.OuterRef('pk')) & ~has_specification)
             | models.Q(pk__in=specification_contract_ids)
         ).order_by()
         queryset = PlanItem.objects.prefetch_related(
