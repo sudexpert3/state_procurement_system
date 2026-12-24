@@ -1,6 +1,6 @@
 import type { Contract } from "@/shared/api/schema";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useDebounceValue } from "@siberiacancode/reactuse";
@@ -36,6 +36,11 @@ import {
   type ContractFormValues,
   contractSchema,
 } from "./contract.schema";
+import {
+  clearContractDraft,
+  getContractDraft,
+  saveContractDraft,
+} from "./contract-draft";
 import {
   type ContractPlanOption,
   ContractPlanPicker,
@@ -117,17 +122,27 @@ export const ContractForm = ({
   const supplierSearch = useRef("");
   const [supplierDraft, setSupplierDraft] = useState<string | null>(null);
   const isEdit = item !== null;
-  const [isLinking, setIsLinking] = useState(false);
-  const [directPlan, setDirectPlan] = useState<ContractPlanOption | null>(
-    item ? (item.plan_item_detail ?? null) : (initialPlan ?? null),
+  const { data: user } = useCurrentUser();
+  const draftKey = `${user?.id}:${initialPlan?.id ?? "registry"}`;
+  const [draft] = useState(() =>
+    isEdit ? undefined : getContractDraft(draftKey),
   );
+  const [isLinking, setIsLinking] = useState(false);
+  const linkingRef = useRef(false);
+  const [directPlan, setDirectPlan] = useState<ContractPlanOption | null>(
+    item
+      ? (item.plan_item_detail ?? null)
+      : draft
+        ? draft.directPlan
+        : (initialPlan ?? null),
+  );
+  const directPlanRef = useRef(directPlan);
   const [attachmentPlan, setAttachmentPlan] =
     useState<ContractPlanOption | null>(initialPlan ?? null);
   const newSpecification = useRef<ContractFormInput["specification"]>([]);
   const attachmentSpecification = useRef<ContractFormInput["specification"]>(
     [],
   );
-  const { data: user } = useCurrentUser();
   const canAddSupplier = !isEdit && user && !hasScopedProcurementAccess(user);
   const [targetContract, setTargetContract] = useState<Contract | null>(null);
   const [contractSearch, setContractSearch] = useState("");
@@ -165,7 +180,9 @@ export const ContractForm = ({
     (c) => c.id !== item?.id,
   );
 
-  const createMutation = rqClient.useMutation("post", "/api/contracts/");
+  const createMutation = rqClient.useMutation("post", "/api/contracts/", {
+    onSuccess: () => clearContractDraft(draftKey),
+  });
   const updateMutation = rqClient.useMutation("patch", "/api/contracts/{id}/");
   const isPending = createMutation.isPending || updateMutation.isPending;
 
@@ -198,18 +215,32 @@ export const ContractForm = ({
           contract_cost: line.contract_cost,
         })),
       }
-    : {
+    : (draft?.values ?? {
         ...emptyValues,
         received_date: new Date(),
         plan_item: initialPlan?.id ?? null,
         buyer: initialPlan?.buyer_detail?.id ?? null,
-      };
+      });
 
   const form = useForm<ContractFormInput, unknown, ContractFormValues>({
     resolver: zodResolver(contractSchema),
     defaultValues: formValues,
   });
-  const { control, handleSubmit } = form;
+  const { control, handleSubmit, subscribe } = form;
+  useEffect(() => {
+    if (isEdit) return;
+    return subscribe({
+      formState: { values: true },
+      callback: ({ values }) => {
+        if (!linkingRef.current) {
+          saveContractDraft(draftKey, {
+            values,
+            directPlan: directPlanRef.current,
+          });
+        }
+      },
+    });
+  }, [draftKey, isEdit, subscribe]);
   const specificationRows = useWatch({ control, name: "specification" });
   const totalCents = specificationRows.reduce(
     (total, line) =>
@@ -233,6 +264,7 @@ export const ContractForm = ({
     } else {
       attachmentSpecification.current = form.getValues("specification");
     }
+    linkingRef.current = linking;
     form.setValue(
       "specification",
       linking ? attachmentSpecification.current : newSpecification.current,
@@ -864,6 +896,7 @@ export const ContractForm = ({
             initialPlan={directPlan}
             portalContainer={portalContainerRef}
             onChange={(position) => {
+              directPlanRef.current = position;
               setDirectPlan(position);
               form.setValue("plan_item", position?.id ?? null);
             }}
@@ -899,7 +932,10 @@ export const ContractForm = ({
         <Button
           type="button"
           variant="outline"
-          onClick={onCancel}
+          onClick={() => {
+            if (!isEdit && !isLinking) clearContractDraft(draftKey);
+            onCancel();
+          }}
           disabled={isPending}>
           Отмена
         </Button>

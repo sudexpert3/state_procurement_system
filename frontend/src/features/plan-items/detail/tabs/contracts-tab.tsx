@@ -188,6 +188,7 @@ const ContractCard = ({
           contract={contract}
           plan={plan}
           showSummary={false}
+          allowCodeEditing
           onAddPayment={onAddPayment}
         />
       </CollapsibleContent>

@@ -31,22 +31,33 @@ function getQuarterlyFinanceRows(
   const specification = new Map(
     contract.items.map((item) => [item.id, getFundingCodes(item)]),
   );
+  const automaticCodes = getContractFundingCodes(contract, plan, year);
+  const automaticKeys = new Set(automaticCodes.map(fundingCodeKey));
   const pairs = new Map(
-    getContractFundingCodes(contract, plan, year).map((codes) => [
-      fundingCodeKey(codes),
-      codes,
-    ]),
+    automaticCodes.map((codes) => [fundingCodeKey(codes), codes]),
   );
+  const independentKeys = new Set(automaticKeys);
+  const manualKeys = new Set<string>();
   for (const entry of entries) {
     const codes =
       specification.get(entry.contract_item ?? 0) ?? getFundingCodes(entry);
-    if (codes.economic || codes.internal)
-      pairs.set(fundingCodeKey(codes), codes);
+    if (codes.economic || codes.internal) {
+      const key = fundingCodeKey(codes);
+      pairs.set(key, codes);
+      if (entry.contract_item != null) {
+        independentKeys.add(key);
+      } else {
+        manualKeys.add(key);
+      }
+    }
   }
   for (const payment of payments) {
     const codes = getFundingCodes(payment);
-    if (codes.economic && codes.internal)
-      pairs.set(fundingCodeKey(codes), codes);
+    if (codes.economic && codes.internal) {
+      const key = fundingCodeKey(codes);
+      pairs.set(key, codes);
+      if (!manualKeys.has(key)) independentKeys.add(key);
+    }
   }
 
   const actualByCode = new Map<string, number>();
@@ -87,7 +98,7 @@ function getQuarterlyFinanceRows(
     pairs.set(noCodeKey, noCodes);
   }
 
-  return [...pairs.entries()].map(([key, codes]) => {
+  const rows = [...pairs.entries()].map(([key, codes]) => {
     const imported = importedPlans.get(key) ?? [];
     const saved = manualPlans.get(key);
     const planned = saved
@@ -106,6 +117,86 @@ function getQuarterlyFinanceRows(
       unassigned: key === noCodeKey && eligibleCodes.length > 0,
     };
   });
+
+  const incompleteRows = rows.filter(
+    ({ key, codes }) =>
+      automaticKeys.has(key) && (!codes.economic || !codes.internal),
+  );
+  return applyManualCodes(
+    rows,
+    incompleteRows,
+    independentKeys,
+    automaticKeys.size === 1,
+  );
+}
+
+function applyManualCodes<
+  Row extends {
+    key: string;
+    codes: ReturnType<typeof getFundingCodes>;
+    saved?: Finance;
+    imported: Finance[];
+    planned: number;
+    actual: number;
+  },
+>(
+  rows: Row[],
+  incompleteRows: Row[],
+  independentKeys: Set<string>,
+  hasSingleAutomaticGroup: boolean,
+): Row[] {
+  // В единственной неполной группе ручная запись остаётся в том же
+  // квартале, даже если пользователь заменил код, пришедший из плана.
+  const singleBase = hasSingleAutomaticGroup ? incompleteRows[0] : undefined;
+  const candidates = new Map<string, (Row & { saved: Finance })[]>();
+  const omitted = new Set<string>();
+  const replacements = new Map<string, Row>();
+  for (const row of rows) {
+    if (independentKeys.has(row.key) || row.key === noCodeKey) continue;
+    const matches = singleBase
+      ? [singleBase]
+      : incompleteRows.filter(
+          ({ codes: { economic, internal } }) =>
+            (!economic || economic.id === row.codes.economic?.id) &&
+            (!internal || internal.id === row.codes.internal?.id),
+        );
+    const [base] = matches;
+    if (!base || matches.length !== 1) continue;
+    if (!row.saved && !row.actual) {
+      omitted.add(row.key);
+    } else if (row.saved) {
+      candidates.set(base.key, [
+        ...(candidates.get(base.key) ?? []),
+        { ...row, saved: row.saved },
+      ]);
+    }
+  }
+  for (const base of incompleteRows) {
+    const manualRows = candidates.get(base.key) ?? [];
+    if (base.saved) {
+      for (const row of manualRows) {
+        if (!row.planned && !row.actual) omitted.add(row.key);
+      }
+      continue;
+    }
+    if (base.imported.length || base.actual) continue;
+    const withAmounts = manualRows.filter(
+      ({ planned, actual }) => planned || actual,
+    );
+    if (withAmounts.length > 1) continue;
+    // У старых правок без сумм могло остаться несколько записей за квартал.
+    const replacement =
+      withAmounts[0] ??
+      manualRows.toSorted(
+        (first, second) => second.saved.id - first.saved.id,
+      )[0];
+    if (!replacement) continue;
+    replacements.set(base.key, { ...replacement, key: base.key });
+    for (const row of manualRows) omitted.add(row.key);
+  }
+  return rows
+    .filter(({ key }) => !omitted.has(key))
+    .map((row) => replacements.get(row.key) ?? row);
 }
 
 export function getQuarterlyFinanceGroups(

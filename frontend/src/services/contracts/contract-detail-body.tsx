@@ -28,6 +28,7 @@ type Props = {
   contract: Contract;
   plan?: PlanItemFull;
   showSummary?: boolean;
+  allowCodeEditing?: boolean;
   onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 };
 
@@ -86,6 +87,7 @@ export const ContractDetailBody = ({
   contract,
   plan,
   showSummary = true,
+  allowCodeEditing,
   onAddPayment,
 }: Props) => {
   const planItemDetail = contract.plan_item_detail;
@@ -97,7 +99,7 @@ export const ContractDetailBody = ({
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
+    <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-2">
       {showSummary && <ContractRegistrySummary contract={contract} />}
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 md:grid-cols-3">
         {!contract.items.length && contract.plan_item != null && (
@@ -230,6 +232,7 @@ export const ContractDetailBody = ({
           key={contract.id}
           contract={contract}
           plan={plan}
+          allowCodeEditing={allowCodeEditing}
           onAddPayment={onAddPayment}
         />
       </div>

@@ -1,5 +1,10 @@
 import type { Contract, PlanItemFull } from "@/shared/api/schema";
 
+export const quarterlyCodeLabels = {
+  economic: "Экономический код",
+  internal: "Код ЭКР внутренний",
+};
+
 type EconomicLine = {
   economic_class_detail?: { id: number; code_api: string } | null;
   internal_economic_class_detail?: {

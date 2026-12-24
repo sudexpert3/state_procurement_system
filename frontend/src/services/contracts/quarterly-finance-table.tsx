@@ -1,9 +1,10 @@
 import type { ApiSchemas, Contract, PlanItemFull } from "@/shared/api/schema";
+import type { QuarterlyCodeTarget } from "./quarterly-finance-code-editor";
 import type { FundingCodes } from "./quarterly-finance-codes";
 
 import { useState } from "react";
 
-import { PlusIcon } from "lucide-react";
+import { PencilIcon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { useCurrentUser } from "@/services/auth";
@@ -25,6 +26,8 @@ import { formatByn } from "@/shared/lib/helpers/format-money";
 import { handleHttpError } from "@/shared/lib/helpers/handle-http-error";
 
 import { EditablePlannedCostField } from "./editable-planned-cost-field";
+import { QuarterlyFinanceCodeEditor } from "./quarterly-finance-code-editor";
+import { quarterlyCodeLabels } from "./quarterly-finance-codes";
 import { getQuarterlyFinanceGroups } from "./quarterly-finance-rows";
 import { getQuarterlyFinanceYears } from "./quarterly-finance-years";
 
@@ -61,10 +64,12 @@ function FinanceAmount({
 export const QuarterlyFinanceTable = ({
   contract,
   plan: currentPlan,
+  allowCodeEditing = false,
   onAddPayment,
 }: {
   contract: Contract;
   plan?: PlanItemFull;
+  allowCodeEditing?: boolean;
   onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 }) => {
   const { data: user } = useCurrentUser();
@@ -103,6 +108,7 @@ export const QuarterlyFinanceTable = ({
           plan={plan}
           year={year}
           canEdit={canEdit}
+          canEditCodes={canEdit && allowCodeEditing}
           onAddPayment={onAddPayment}
         />
       ))}
@@ -115,15 +121,20 @@ function QuarterlyFinanceYear({
   plan,
   year,
   canEdit,
+  canEditCodes,
   onAddPayment,
 }: {
   contract: Contract;
   plan?: PlanItemFull;
   year: number;
   canEdit: boolean;
+  canEditCodes: boolean;
   onAddPayment?: (target: QuarterlyPaymentTarget) => void;
 }) {
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [codeTarget, setCodeTarget] = useState<QuarterlyCodeTarget | null>(
+    null,
+  );
 
   const query = rqClient.useQuery("get", "/api/contract_quarterly_finance/", {
     params: {
@@ -209,11 +220,37 @@ function QuarterlyFinanceYear({
                     return (
                       <TableRow key={quarter}>
                         <TableCell>{QUARTER_LABELS[quarter]}</TableCell>
-                        <TableCell>
-                          {codes.economic?.code_api ??
-                            (unassigned ? "Без однозначного кода" : "—")}
-                        </TableCell>
-                        <TableCell>{codes.internal?.code ?? "—"}</TableCell>
+                        {(["economic", "internal"] as const).map((field) => (
+                          <TableCell key={field}>
+                            <div className="flex items-center gap-2">
+                              {canEditCodes && imported.length === 0 && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-5"
+                                  aria-label={`Изменить: ${quarterlyCodeLabels[field]}, ${QUARTER_LABELS[quarter]}, ${year}`}
+                                  onClick={() =>
+                                    setCodeTarget({
+                                      field,
+                                      quarter,
+                                      codes,
+                                      saved,
+                                    })
+                                  }>
+                                  <PencilIcon
+                                    size={12}
+                                    className="text-muted-foreground"
+                                  />
+                                </Button>
+                              )}
+                              {field === "economic"
+                                ? (codes.economic?.code_api ??
+                                  (unassigned ? "Без однозначного кода" : "—"))
+                                : (codes.internal?.code ?? "—")}
+                            </div>
+                          </TableCell>
+                        ))}
                         <TableCell>
                           <div className="flex items-center gap-2">
                             {editAllowed &&
@@ -311,6 +348,15 @@ function QuarterlyFinanceYear({
             ),
           )}
         </Table>
+      )}
+      {codeTarget && (
+        <QuarterlyFinanceCodeEditor
+          contractId={contract.id}
+          year={year}
+          quarterLabel={QUARTER_LABELS[codeTarget.quarter]}
+          target={codeTarget}
+          onClose={() => setCodeTarget(null)}
+        />
       )}
     </section>
   );
