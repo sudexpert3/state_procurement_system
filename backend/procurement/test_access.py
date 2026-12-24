@@ -56,6 +56,22 @@ class ProcurementAccessTests(TestCase):
         client.force_authenticate(user)
         return client
 
+    def test_supplier_default_activity_and_directory_access(self):
+        body = {'name': 'Новый поставщик', 'unp': '987654321'}
+        scoped_client = self.client_as(self.department_financier)
+        self.assertEqual(scoped_client.post('/api/suppliers/', body).status_code, 403)
+
+        client = self.client_as(self.central_financier)
+        created = client.post('/api/suppliers/', body, format='json')
+        self.assertEqual(created.status_code, 201)
+        self.assertIs(created.data['is_active'], True)
+        self.assertEqual(client.post('/api/suppliers/', body, format='json').status_code, 400)
+
+        url = f"/api/suppliers/{created.data['id']}/"
+        updated = client.patch(url, {'is_active': False}, format='json')
+        self.assertEqual(updated.status_code, 200)
+        self.assertIs(scoped_client.get(url).data['is_active'], False)
+
     def test_purchaser_reads_only_assigned_positions_and_related_financing(self):
         self.assertEqual(APIClient().get('/api/plan_items/').status_code, 401)
         client = self.client_as(self.purchaser)

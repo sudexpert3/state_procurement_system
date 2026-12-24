@@ -8,6 +8,7 @@ class Supplier(models.Model):
     # в rd26.xlsx поставщик указан только названием, УНП специалист дозаполняет вручную позже.
     # NULL в PostgreSQL не конфликтует с unique=True (в отличие от пустой строки).
     unp = models.CharField("УНП", max_length=16, unique=True, db_index=True, null=True, blank=True)
+    is_active = models.BooleanField("Активный", default=True)
 
     class Meta:
         verbose_name = "Поставщик"

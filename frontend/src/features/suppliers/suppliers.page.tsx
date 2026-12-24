@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { PlusIcon } from "lucide-react";
 
 import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
+import { SupplierForm } from "@/services/suppliers";
 import { DataTable } from "@/shared/components/data-table/data-table";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -17,7 +18,6 @@ import {
 } from "@/shared/components/ui/card";
 
 import { createColumns } from "./columns";
-import { SupplierForm } from "./supplier-form";
 import { SuppliersToolbar } from "./suppliers-toolbar";
 import { useSupplierDelete } from "./use-supplier-delete";
 import { useSuppliers } from "./use-suppliers";
@@ -91,12 +91,9 @@ const SuppliersPage = () => {
         />
       </CardContent>
 
-      <SupplierForm
-        open={drawerOpen}
-        item={editingItem}
-        onClose={() => setDrawerOpen(false)}
-        onSuccess={invalidate}
-      />
+      {drawerOpen && (
+        <SupplierForm item={editingItem} onClose={() => setDrawerOpen(false)} />
+      )}
     </Card>
   );
 };

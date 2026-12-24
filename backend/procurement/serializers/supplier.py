@@ -7,4 +7,4 @@ class SupplierSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Supplier
-        fields = ['id', 'name', 'unp']
+        fields = ['id', 'name', 'unp', 'is_active']

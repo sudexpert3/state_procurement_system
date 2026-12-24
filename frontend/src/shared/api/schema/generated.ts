@@ -3503,6 +3503,8 @@ export interface components {
       name?: string;
       /** УНП */
       unp?: string | null;
+      /** Активный */
+      is_active?: boolean;
     };
     /**
      * @description Сериализатор платежных поручений (фактические кассовые оплаты).
@@ -4196,6 +4198,8 @@ export interface components {
       name: string;
       /** УНП */
       unp?: string | null;
+      /** Активный */
+      is_active?: boolean;
     };
     /**
      * @description * `detail` - Позиция плана

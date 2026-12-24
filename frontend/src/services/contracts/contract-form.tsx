@@ -5,11 +5,12 @@ import { useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useDebounceValue } from "@siberiacancode/reactuse";
 import { format, parseISO } from "date-fns";
-import { Loader2Icon } from "lucide-react";
+import { Loader2Icon, PlusIcon } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
-import { useCurrentUser } from "@/services/auth";
+import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
+import { SupplierForm } from "@/services/suppliers";
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
 import { DatePickerField } from "@/shared/components/form/date-picker-field";
@@ -112,6 +113,9 @@ export const ContractForm = ({
 }: Props) => {
   const [serverErrors, setServerErrors] = useState<[string, string][]>([]);
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
+  const addSupplierButton = useRef<HTMLButtonElement>(null);
+  const supplierSearch = useRef("");
+  const [supplierDraft, setSupplierDraft] = useState<string | null>(null);
   const isEdit = item !== null;
   const [isLinking, setIsLinking] = useState(false);
   const [directPlan, setDirectPlan] = useState<ContractPlanOption | null>(
@@ -124,6 +128,7 @@ export const ContractForm = ({
     [],
   );
   const { data: user } = useCurrentUser();
+  const canAddSupplier = !isEdit && user && !hasScopedProcurementAccess(user);
   const [targetContract, setTargetContract] = useState<Contract | null>(null);
   const [contractSearch, setContractSearch] = useState("");
   const search = useDebounceValue(contractSearch.trim(), 300);
@@ -135,8 +140,8 @@ export const ContractForm = ({
   );
 
   const suppliersQuery = rqClient.useQuery("get", "/api/suppliers/");
-  const suppliers = (suppliersQuery.data ?? []).filter((supplier) =>
-    supplier.unp?.trim(),
+  const suppliers = (suppliersQuery.data ?? []).filter(
+    (supplier) => supplier.is_active !== false && supplier.unp?.trim(),
   );
   const buyersQuery = rqClient.useQuery("get", "/api/buyers/", {
     params: { query: { is_active: true } },
@@ -549,48 +554,74 @@ export const ContractForm = ({
                   <FieldLabel htmlFor="contract-supplier">
                     Контрагент (поставщик)
                   </FieldLabel>
-                  <Combobox
-                    items={suppliers}
-                    value={
-                      suppliers.find((s) => s.id === field.value) ??
-                      (item?.supplier_detail.id === field.value
-                        ? item?.supplier_detail
-                        : null)
-                    }
-                    onValueChange={(supplier) =>
-                      field.onChange(supplier?.id ?? null)
-                    }
-                    itemToStringLabel={(s) =>
-                      s
-                        ? [s.name, s.unp && `УНП ${s.unp}`]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : ""
-                    }
-                    itemToStringValue={(s) => (s ? String(s.id) : "")}
-                    autoHighlight>
-                    <ComboboxInput
-                      id="contract-supplier"
-                      placeholder="Поиск по наименованию или УНП"
-                      disabled={suppliersQuery.isLoading}
-                      showClear
-                      aria-invalid={fieldState.invalid}
-                    />
-                    <ComboboxContent portalContainer={portalContainerRef}>
-                      <ComboboxEmpty>
-                        {suppliersQuery.isLoading
-                          ? "Загрузка..."
-                          : "Не найдено"}
-                      </ComboboxEmpty>
-                      <ComboboxList>
-                        {(s) => (
-                          <ComboboxItem key={s.id} value={s}>
-                            {s.name} · УНП {s.unp}
-                          </ComboboxItem>
-                        )}
-                      </ComboboxList>
-                    </ComboboxContent>
-                  </Combobox>
+                  <div className="flex items-center gap-2">
+                    <Combobox
+                      items={suppliers}
+                      value={
+                        suppliers.find((s) => s.id === field.value) ??
+                        (item?.supplier_detail.id === field.value
+                          ? item?.supplier_detail
+                          : null)
+                      }
+                      onValueChange={(supplier) => {
+                        supplierSearch.current = "";
+                        field.onChange(supplier?.id ?? null);
+                      }}
+                      onInputValueChange={(value, details) => {
+                        if (details.reason === "input-change") {
+                          supplierSearch.current = value.trim();
+                        }
+                      }}
+                      isItemEqualToValue={(supplier, selected) =>
+                        supplier.id === selected.id
+                      }
+                      itemToStringLabel={(s) =>
+                        s
+                          ? [s.name, s.unp && `УНП ${s.unp}`]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : ""
+                      }
+                      itemToStringValue={(s) => (s ? String(s.id) : "")}
+                      autoHighlight>
+                      <ComboboxInput
+                        id="contract-supplier"
+                        className="min-w-0 flex-1"
+                        placeholder="Поиск по наименованию или УНП"
+                        disabled={suppliersQuery.isLoading}
+                        showClear
+                        aria-invalid={fieldState.invalid}
+                      />
+                      <ComboboxContent portalContainer={portalContainerRef}>
+                        <ComboboxEmpty>
+                          {suppliersQuery.isLoading
+                            ? "Загрузка..."
+                            : "Не найдено"}
+                        </ComboboxEmpty>
+                        <ComboboxList>
+                          {(s) => (
+                            <ComboboxItem key={s.id} value={s}>
+                              {s.name} · УНП {s.unp}
+                            </ComboboxItem>
+                          )}
+                        </ComboboxList>
+                      </ComboboxContent>
+                    </Combobox>
+                    {canAddSupplier && (
+                      <Button
+                        ref={addSupplierButton}
+                        type="button"
+                        variant="outline"
+                        aria-label="Добавить поставщика"
+                        disabled={isPending}
+                        onClick={() =>
+                          setSupplierDraft(supplierSearch.current)
+                        }>
+                        <PlusIcon aria-hidden="true" size={16} />
+                        Добавить
+                      </Button>
+                    )}
+                  </div>
                   {fieldState.invalid && (
                     <FieldError errors={[fieldState.error]} />
                   )}
@@ -839,6 +870,23 @@ export const ContractForm = ({
           />
         )}
       </form>
+
+      {supplierDraft !== null && (
+        <SupplierForm
+          search={supplierDraft}
+          returnFocus={addSupplierButton}
+          onClose={() => setSupplierDraft(null)}
+          onSaved={(supplier) => {
+            if (supplier.is_active !== false) {
+              supplierSearch.current = "";
+              form.setValue("supplier", supplier.id, {
+                shouldDirty: true,
+                shouldValidate: true,
+              });
+            }
+          }}
+        />
+      )}
 
       <DrawerFooter>
         <Button
