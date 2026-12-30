@@ -86,6 +86,11 @@ export const SubjectInfoCard = ({ plan }: { plan: PlanItemFull }) => {
         </div>
         <div className="flex flex-wrap gap-4">
           <DetailField
+            label="Тип (работа/услуга/товар)"
+            value={getTypeLabel(plan.type)}
+            className="w-56 shrink-0"
+          />
+          <DetailField
             label="Ед. измерения"
             value={plan.val_unit}
             className="min-w-32 flex-1"
@@ -133,11 +138,6 @@ export const SubjectInfoCard = ({ plan }: { plan: PlanItemFull }) => {
             label="Наименование по ОКРБ"
             value={plan.okrb_title}
             className="min-w-48 flex-1"
-          />
-          <DetailField
-            label="Тип (работа/услуга/товар)"
-            value={getTypeLabel(plan.type)}
-            className="w-56 shrink-0"
           />
         </div>
       </CardContent>

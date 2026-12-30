@@ -1,4 +1,7 @@
+import type { RefObject } from "react";
 import type { Buyer } from "@/shared/api/schema";
+
+import { useId } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2Icon } from "lucide-react";
@@ -6,11 +9,13 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 
 import { rqClient } from "@/shared/api/instance";
+import { queryClient } from "@/shared/api/query-client";
 import { Button } from "@/shared/components/ui/button";
 import {
   Drawer,
   DrawerClose,
   DrawerContent,
+  DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
@@ -32,8 +37,9 @@ import { buyerSchema, type BuyerValues } from "./buyer.schema";
 type Props = {
   open: boolean;
   item: Buyer | null;
+  returnFocus?: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
-  onSuccess: () => void;
+  onSaved?: (buyer: Buyer) => void | Promise<void>;
 };
 
 const defaultValues = {
@@ -41,12 +47,18 @@ const defaultValues = {
   full_name: "",
   is_active: true,
 };
-export const BuyerForm = ({ open, item, onClose, onSuccess }: Props) => {
+export const BuyerForm = ({
+  open,
+  item,
+  returnFocus,
+  onClose,
+  onSaved,
+}: Props) => {
+  const formId = useId();
   const isEdit = item !== null;
 
   const createMutation = rqClient.useMutation("post", "/api/buyers/");
   const updateMutation = rqClient.useMutation("patch", "/api/buyers/{id}/");
-  const isPending = createMutation.isPending || updateMutation.isPending;
 
   const formdata = {
     ...defaultValues,
@@ -54,55 +66,64 @@ export const BuyerForm = ({ open, item, onClose, onSuccess }: Props) => {
     is_active: item?.is_active ?? true,
   };
 
-  const { handleSubmit, control } = useForm<BuyerValues>({
+  const {
+    handleSubmit,
+    control,
+    formState: { isSubmitting },
+  } = useForm<BuyerValues>({
     resolver: zodResolver(buyerSchema),
     values: formdata,
   });
 
-  const handleSuccess = (message: string) => {
-    toast.success(message);
-    onClose();
-    onSuccess();
-  };
-
-  const handleError = () => {
-    toast.error(`Не удалось сохранить закупщика`);
-  };
-
-  const submit = handleSubmit((values) => {
-    if (item) {
-      updateMutation.mutate(
-        { params: { path: { id: item.id } }, body: values },
-        {
-          onSuccess: () => handleSuccess("Закупщик обновлён"),
-          onError: handleError,
-        },
-      );
-    } else {
-      createMutation.mutate(
-        {
-          body: { id: 0, ...values },
-        },
-        {
-          onSuccess: () => handleSuccess("Закупщик добавлен"),
-          onError: (error) =>
-            handleHttpError(error, "Не удалось создать запись", true),
-        },
-      );
+  const submit = handleSubmit(async (values) => {
+    let buyer: Buyer;
+    try {
+      buyer = item
+        ? await updateMutation.mutateAsync({
+            params: { path: { id: item.id } },
+            body: values,
+          })
+        : await createMutation.mutateAsync({ body: { id: 0, ...values } });
+    } catch (error) {
+      handleHttpError(error, "Не удалось сохранить закупщика", true);
+      return;
     }
+    await onSaved?.(buyer);
+    void queryClient.invalidateQueries({ queryKey: ["get", "/api/buyers/"] });
+    toast.success(isEdit ? "Закупщик обновлён" : "Закупщик добавлен");
+    onClose();
   });
 
   return (
-    <Drawer open={open} onOpenChange={(v) => !v && onClose()} direction="right">
-      <DrawerContent className="flex flex-col">
+    <Drawer
+      open={open}
+      onOpenChange={(value) => {
+        if (!value && !isSubmitting) onClose();
+      }}
+      direction={returnFocus ? "bottom" : "right"}
+      dismissible={!isSubmitting}
+      autoFocus={!!returnFocus}>
+      <DrawerContent
+        className="data-[vaul-drawer-direction=bottom]:mx-auto data-[vaul-drawer-direction=bottom]:sm:max-w-lg"
+        onCloseAutoFocus={(event) => {
+          if (returnFocus?.current) {
+            event.preventDefault();
+            returnFocus.current.focus();
+          }
+        }}>
         <DrawerHeader>
           <DrawerTitle>
             {isEdit ? "Редактировать закупщика" : "Добавить закупщика"}
           </DrawerTitle>
+          {returnFocus && (
+            <DrawerDescription>
+              Действующий закупщик сразу подставится в договор.
+            </DrawerDescription>
+          )}
         </DrawerHeader>
 
         <form
-          id="buyer-form"
+          id={formId}
           onSubmit={submit}
           className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-2">
           <Controller
@@ -110,11 +131,11 @@ export const BuyerForm = ({ open, item, onClose, onSuccess }: Props) => {
             control={control}
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="field-shot-name">
+                <FieldLabel htmlFor={`${formId}-short-name`}>
                   Фамилия и инициалы
                 </FieldLabel>
                 <Input
-                  id="field-shot-name"
+                  id={`${formId}-short-name`}
                   placeholder="Иванов И.И."
                   aria-invalid={fieldState.invalid}
                   {...field}
@@ -131,9 +152,11 @@ export const BuyerForm = ({ open, item, onClose, onSuccess }: Props) => {
             control={control}
             render={({ field, fieldState }) => (
               <Field data-invalid={fieldState.invalid}>
-                <FieldLabel htmlFor="field-full-name">ФИО полностью</FieldLabel>
+                <FieldLabel htmlFor={`${formId}-full-name`}>
+                  ФИО полностью
+                </FieldLabel>
                 <Input
-                  id="field-full-name"
+                  id={`${formId}-full-name`}
                   placeholder="Иванов Иван Иванович"
                   aria-invalid={fieldState.invalid}
                   {...field}
@@ -174,15 +197,12 @@ export const BuyerForm = ({ open, item, onClose, onSuccess }: Props) => {
         </form>
 
         <DrawerFooter>
-          <Button type="submit" form="buyer-form" disabled={isPending}>
-            {isPending && <Loader2Icon size={16} className="animate-spin" />}
+          <Button type="submit" form={formId} disabled={isSubmitting}>
+            {isSubmitting && <Loader2Icon size={16} className="animate-spin" />}
             {isEdit ? "Сохранить" : "Добавить"}
           </Button>
           <DrawerClose asChild>
-            <Button
-              variant="destructive"
-              onClick={onClose}
-              disabled={isPending}>
+            <Button type="button" variant="outline" disabled={isSubmitting}>
               Отмена
             </Button>
           </DrawerClose>

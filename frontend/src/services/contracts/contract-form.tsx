@@ -1,15 +1,17 @@
-import type { Contract } from "@/shared/api/schema";
+import type { Buyer, Contract } from "@/shared/api/schema";
 
 import { useEffect, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useDebounceValue } from "@siberiacancode/reactuse";
+import { useQuery } from "@tanstack/react-query";
 import { format, parseISO } from "date-fns";
 import { Loader2Icon, PlusIcon } from "lucide-react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
 import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
+import { BuyerForm } from "@/services/buyers";
 import { SupplierForm } from "@/services/suppliers";
 import { rqClient } from "@/shared/api/instance";
 import { queryClient } from "@/shared/api/query-client";
@@ -46,6 +48,10 @@ import {
   ContractPlanPicker,
 } from "./contract-plan-picker";
 import { ContractSpecificationFields } from "./contract-specification-fields";
+
+const activeBuyersQuery = rqClient.queryOptions("get", "/api/buyers/", {
+  params: { query: { is_active: true } },
+});
 
 function formatSaveError(value: unknown): string {
   if (Array.isArray(value))
@@ -119,8 +125,10 @@ export const ContractForm = ({
   const [serverErrors, setServerErrors] = useState<[string, string][]>([]);
   const portalContainerRef = useRef<HTMLDivElement | null>(null);
   const addSupplierButton = useRef<HTMLButtonElement>(null);
+  const addBuyerButton = useRef<HTMLButtonElement>(null);
   const supplierSearch = useRef("");
   const [supplierDraft, setSupplierDraft] = useState<string | null>(null);
+  const [isAddingBuyer, setIsAddingBuyer] = useState(false);
   const isEdit = item !== null;
   const { data: user } = useCurrentUser();
   const draftKey = `${user?.id}:${initialPlan?.id ?? "registry"}`;
@@ -143,7 +151,8 @@ export const ContractForm = ({
   const attachmentSpecification = useRef<ContractFormInput["specification"]>(
     [],
   );
-  const canAddSupplier = !isEdit && user && !hasScopedProcurementAccess(user);
+  const canWriteDirectories = user && !hasScopedProcurementAccess(user);
+  const canAddSupplier = !isEdit && canWriteDirectories;
   const [targetContract, setTargetContract] = useState<Contract | null>(null);
   const [contractSearch, setContractSearch] = useState("");
   const search = useDebounceValue(contractSearch.trim(), 300);
@@ -158,9 +167,8 @@ export const ContractForm = ({
   const suppliers = (suppliersQuery.data ?? []).filter(
     (supplier) => supplier.is_active !== false && supplier.unp?.trim(),
   );
-  const buyersQuery = rqClient.useQuery("get", "/api/buyers/", {
-    params: { query: { is_active: true } },
-  });
+  const buyersQuery = useQuery(activeBuyersQuery);
+  const buyers = buyersQuery.data ?? [];
   const procurementMethodsQuery = rqClient.useQuery(
     "get",
     "/api/procurement_methods/",
@@ -666,37 +674,51 @@ export const ContractForm = ({
               control={control}
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel>Закупщик</FieldLabel>
-                  <Combobox
-                    items={buyersQuery.data ?? []}
-                    value={
-                      (buyersQuery.data ?? []).find(
-                        (b) => b.id === field.value,
-                      ) ?? null
-                    }
-                    onValueChange={(buyer) => field.onChange(buyer?.id ?? null)}
-                    itemToStringLabel={(b) => b?.shot_name ?? ""}
-                    itemToStringValue={(b) => (b ? String(b.id) : "")}
-                    autoHighlight>
-                    <ComboboxInput
-                      placeholder="Поиск по ФИО..."
-                      disabled={buyersQuery.isLoading}
-                      showClear
-                      aria-invalid={fieldState.invalid}
-                    />
-                    <ComboboxContent portalContainer={portalContainerRef}>
-                      <ComboboxEmpty>
-                        {buyersQuery.isLoading ? "Загрузка..." : "Не найдено"}
-                      </ComboboxEmpty>
-                      <ComboboxList>
-                        {(b) => (
-                          <ComboboxItem key={b.id} value={b}>
-                            {b.shot_name}
-                          </ComboboxItem>
-                        )}
-                      </ComboboxList>
-                    </ComboboxContent>
-                  </Combobox>
+                  <FieldLabel htmlFor="contract-buyer">Закупщик</FieldLabel>
+                  <div className="flex items-center gap-2">
+                    <Combobox
+                      items={buyers}
+                      value={buyers.find((b) => b.id === field.value) ?? null}
+                      onValueChange={(buyer) =>
+                        field.onChange(buyer?.id ?? null)
+                      }
+                      itemToStringLabel={(b) => b?.shot_name ?? ""}
+                      itemToStringValue={(b) => (b ? String(b.id) : "")}
+                      autoHighlight>
+                      <ComboboxInput
+                        id="contract-buyer"
+                        className="min-w-0 flex-1"
+                        placeholder="Поиск по ФИО..."
+                        disabled={buyersQuery.isLoading}
+                        showClear
+                        aria-invalid={fieldState.invalid}
+                      />
+                      <ComboboxContent portalContainer={portalContainerRef}>
+                        <ComboboxEmpty>
+                          {buyersQuery.isLoading ? "Загрузка..." : "Не найдено"}
+                        </ComboboxEmpty>
+                        <ComboboxList>
+                          {(b) => (
+                            <ComboboxItem key={b.id} value={b}>
+                              {b.shot_name}
+                            </ComboboxItem>
+                          )}
+                        </ComboboxList>
+                      </ComboboxContent>
+                    </Combobox>
+                    {canWriteDirectories && (
+                      <Button
+                        ref={addBuyerButton}
+                        type="button"
+                        variant="outline"
+                        aria-label="Добавить закупщика"
+                        disabled={isPending}
+                        onClick={() => setIsAddingBuyer(true)}>
+                        <PlusIcon aria-hidden="true" size={16} />
+                        Добавить
+                      </Button>
+                    )}
+                  </div>
                   {fieldState.invalid && (
                     <FieldError errors={[fieldState.error]} />
                   )}
@@ -903,6 +925,29 @@ export const ContractForm = ({
           />
         )}
       </form>
+
+      {isAddingBuyer && (
+        <BuyerForm
+          open
+          item={null}
+          returnFocus={addBuyerButton}
+          onClose={() => setIsAddingBuyer(false)}
+          onSaved={async (buyer) => {
+            if (buyer.is_active === false) return;
+
+            const { queryKey } = activeBuyersQuery;
+            await queryClient.cancelQueries({ queryKey, exact: true });
+            queryClient.setQueryData<Buyer[]>(queryKey, (current = []) => [
+              ...current.filter((entry) => entry.id !== buyer.id),
+              buyer,
+            ]);
+            form.setValue("buyer", buyer.id, {
+              shouldDirty: true,
+              shouldValidate: true,
+            });
+          }}
+        />
+      )}
 
       {supplierDraft !== null && (
         <SupplierForm

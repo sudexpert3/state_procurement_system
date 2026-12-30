@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { PlusIcon } from "lucide-react";
 
 import { hasScopedProcurementAccess, useCurrentUser } from "@/services/auth";
+import { BuyerForm } from "@/services/buyers";
 import { DataTable } from "@/shared/components/data-table/data-table";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -18,7 +19,6 @@ import {
 
 import { useBuyerDelete } from "./hooks/use-buyer-delete";
 import { useBuyers } from "./hooks/use-buyers";
-import { BuyerForm } from "./buyer-form";
 import { BuyersToolbar } from "./buyers-toolbar";
 import { createColumns } from "./columns";
 
@@ -95,7 +95,6 @@ const BuyersPage = () => {
         open={drawerOpen}
         item={editingItem}
         onClose={() => setDrawerOpen(false)}
-        onSuccess={invalidate}
       />
     </Card>
   );

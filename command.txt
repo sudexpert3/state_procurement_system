@@ -14,11 +14,15 @@ docker exec -i db pg_restore -U sps -d sps_db --clean --if-exists /var/lib/postg
 
 Как запускать:
 docker compose --profile prod up -d --build          # db+adminer+backend+frontend+nginx, вход на :80
+docker compose --profile prod down                   # завершает профиль db+adminer+backend+frontend+nginx
+
 docker compose --profile backend-dev up -d --build   # db+adminer+frontend (:8090), backend — локально
 docker compose --profile frontend-dev up -d --build  # db+adminer+backend (:8000), frontend — локально
 docker compose --profile db-only up -d --build       # db+adminer        backend и frontend — локально
+docker compose --profile db-only down                # завершает профиль db+adminer
 
 
+docker compose --profile "*" down                       # завершает все профили
 
 
 
