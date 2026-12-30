@@ -165,11 +165,13 @@ export const InfoTab = ({plan}: { plan: PlanItemFull }) => {
                                             <DetailField
                                                 label="Сумма финансирования года, BYN"
                                                 value={formatByn(year.cost_detail.total_cost)}
+                                                className="text-green-600 dark:text-green-400"
                                             />
 
                                             <DetailField
                                                 label="Оплата со счетов казначейства, BYN"
                                                 value={formatByn(year.cost_detail.budget_cost)}
+                                                className="text-green-600 dark:text-green-400"
                                             />
                                             <DetailField
                                                 label="Оплата со счетов заказчика, BYN"
@@ -180,7 +182,6 @@ export const InfoTab = ({plan}: { plan: PlanItemFull }) => {
                                                 value={formatByn(year.cost_detail.inner_cost)}
                                             />
                                         </div>
-
                                         <div className="grid grid-cols-1 gap-4 md:grid-cols-1">
                                             <DepartmentsTable
                                                 title="Сведения о финансировании подразделений"

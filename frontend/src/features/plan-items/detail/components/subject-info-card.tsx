@@ -76,12 +76,12 @@ export const SubjectInfoCard = ({ plan }: { plan: PlanItemFull }) => {
           <DetailField
             label="Номер пункта плана"
             value={plan.num}
-            className="w-32 shrink-0"
+            className="w-32 shrink-0 text-green-600 dark:text-green-400"
           />
           <DetailField
             label="Наименование предмета закупки"
             value={plan.title}
-            className="min-w-48 flex-1"
+            className="min-w-48 flex-1 text-green-600 dark:text-green-400"
           />
         </div>
         <div className="flex flex-wrap gap-4">
@@ -98,12 +98,12 @@ export const SubjectInfoCard = ({ plan }: { plan: PlanItemFull }) => {
           <DetailField
             label="Общее количество"
             value={plan.val_amount}
-            className="min-w-32 flex-1"
+            className="min-w-32 flex-1 text-green-600 dark:text-green-400"
           />
           <DetailField
             label="Общая сумма"
             value={formatMoney(plan.aggregated_cost.total_cost)}
-            className="min-w-32 flex-1"
+            className="min-w-32 flex-1 text-green-600 dark:text-green-400"
           />
           {/* EditableBuyerField className не принимает (сам рендерит
               DetailField внутри) — оборачиваем, чтобы он тоже участвовал в
