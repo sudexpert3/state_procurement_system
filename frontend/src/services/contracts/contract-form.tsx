@@ -564,27 +564,29 @@ export const ContractForm = ({
               placeholder="52311"
               required
             />
-
-            <DatePickerField
-              control={control}
-              name="received_date"
-              label="Дата поступления в ООБФиЦ"
-              className="w-fit max-w-full"
-            />
-            <DatePickerField
-              control={control}
-              name="contract_date"
-              label="Дата заключения"
-              placeholder="Выберите дату"
-            />
-
-            <DatePickerField
-              control={control}
-              name="planned_delivery_date"
-              label="Плановая дата исполнения"
-              placeholder="Выберите дату"
-              className="w-fit max-w-full [&_label]:whitespace-nowrap"
-            />
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-4">
+              <DatePickerField
+                  control={control}
+                  name="received_date"
+                  label="Дата поступления в ООБФиЦ"
+                  className="w-full"
+              />
+              <DatePickerField
+                  control={control}
+                  name="contract_date"
+                  label="Дата заключения"
+                  placeholder="Выберите дату"
+                  className="w-full"
+              />
+              <DatePickerField
+                  control={control}
+                  name="planned_delivery_date"
+                  label="Плановая дата исполнения"
+                  placeholder="Выберите дату"
+                  className="w-full"
+                  // className="w-fit max-w-full [&_label]:whitespace-nowrap"
+              />
+            </div>
 
             <Controller
               name="supplier"
